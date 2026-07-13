@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Detect the agent harness this process tree runs on.
-# Usage: fm-harness.sh                  print own harness: claude|codex|opencode|pi|grok|unknown
+# Usage: fm-harness.sh                  print own harness: claude|codex|opencode|pi|grok|cursor-agent|unknown
 #        fm-harness.sh crew             print the effective CREWMATE harness
 #                                        (config/crew-harness; "default" resolves to own)
 #        fm-harness.sh secondmate       print the harness the PRIMARY uses to launch
@@ -35,6 +35,12 @@ detect_own() {
   # It does NOT set CLAUDECODE despite being Claude-Code-compatible, so this marker
   # is unambiguous when firstmate runs natively on grok.
   [ "${GROK_AGENT:-}" = "1" ] && { echo grok; return; }
+  # cursor-agent (Cursor Agent CLI) sets CURSOR_AGENT=1 for its child/tool
+  # processes (verified 2026-07-13, cursor-agent 2026.07.01-41b2de7); it also sets
+  # CURSOR_INVOKED_AS=cursor-agent and CURSOR_CONVERSATION_ID. CURSOR_AGENT is the
+  # unambiguous marker (its TUI runs as a bare "node" process, so ancestry alone is
+  # not enough).
+  [ "${CURSOR_AGENT:-}" = "1" ] && { echo cursor-agent; return; }
   # Layer 2: walk the parent chain and match the command name.
   local pid=$$ comm args
   for _ in 1 2 3 4 5 6 7 8; do
@@ -44,6 +50,7 @@ detect_own() {
       *codex*) echo codex; return ;;
       *opencode*) echo opencode; return ;;
       *grok*) echo grok; return ;;
+      *cursor*) echo cursor-agent; return ;;
       pi) echo pi; return ;;
       node*|python*)
         # Bare interpreter: match the harness name in its script path.
@@ -53,6 +60,7 @@ detect_own() {
           *codex*) echo codex; return ;;
           *opencode*) echo opencode; return ;;
           *grok*) echo grok; return ;;
+          *cursor*) echo cursor-agent; return ;;
           *" pi "*|*/pi) echo pi; return ;;
         esac ;;
     esac

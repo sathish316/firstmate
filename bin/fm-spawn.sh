@@ -284,7 +284,7 @@ FIRSTMATE_HOME=
 
 if [ "$KIND" = secondmate ]; then
   case "${POS[1]:-}" in
-    ''|claude|codex|opencode|pi|grok)
+    ''|claude|codex|opencode|pi|grok|cursor-agent)
       ARG3=${POS[1]:-}
       ;;
     *' '*)
@@ -345,6 +345,16 @@ launch_template() {
     # launch command - it is a Stop-event hook installed below (global hook +
     # per-task pointer), so the template is identical for ship/scout/secondmate.
     grok) printf '%s' 'grok --always-approve __MODELFLAG____EFFORTFLAG__"$(cat __BRIEF__)"' ;;
+    # cursor-agent (Cursor Agent CLI): a positional prompt is the initial
+    # instruction; --force (aka --yolo, "Run Everything") auto-approves file CRUD +
+    # shell so an unattended crewmate runs without prompts (verified 2026-07-13,
+    # cursor-agent 2026.07.01-41b2de7). No --print flag so the interactive TUI stays
+    # live for supervision. cursor-agent supports --model (effort is embedded in the
+    # parameterized model string, so no separate effort flag), and its turn-end has
+    # no verified firstmate hook - the watcher uses the crewmate status-file signals
+    # plus busy-signature/stale detection. A first launch per workspace shows a trust
+    # dialog; firstmate accepts it per the harness-adapters skill.
+    cursor-agent) printf '%s' 'cursor-agent --force __MODELFLAG__"$(cat __BRIEF__)"' ;;
     *) return 1 ;;
   esac
 }
@@ -432,7 +442,7 @@ model_flag_for_harness() {
   local harness=$1 model=$2
   [ -n "$model" ] && [ "$model" != default ] || return 0
   case "$harness" in
-    claude|codex|opencode|pi|grok)
+    claude|codex|opencode|pi|grok|cursor-agent)
       printf -- '--model %s ' "$(shell_quote "$model")"
       ;;
   esac
@@ -967,6 +977,12 @@ EOF
       printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"%s"}]}]}}\n' "$hook_command" > "$GROK_HOOKS_DIR/fm-turn-end.json"
       printf 'token=%s\n' "${auth_file##*/}" > "$WT/.fm-grok-turnend"
       exclude_path '.fm-grok-turnend'
+      ;;
+    cursor-agent*)
+      # cursor-agent (Cursor Agent CLI) has no verified firstmate turn-end hook. The
+      # crewmate reports phase changes via the status-file protocol (echo >> status),
+      # which drives signal wakes, and the watcher's busy-signature/stale detection
+      # catches an idle pane. No worktree or global hook is installed.
       ;;
   esac
 fi

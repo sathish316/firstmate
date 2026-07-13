@@ -264,3 +264,26 @@ The adapter therefore runs the shared predicate and, when it returns 2, forces o
 It does not pass `--permission-mode`, so the passive hook cannot escalate the primary session's tool permissions.
 Project-local Grok hooks require folder trust, verified with launch-time `--trust`; if the primary firstmate checkout is not trusted for Grok hooks, this primary guard fails open and `fm-guard.sh` remains the next-command alarm.
 Grok's primary watcher protocol is Claude-shaped background-notify around `bin/fm-watch-arm.sh`; the passive Stop hook is only a backstop for blind turn ends.
+
+## cursor-agent (VERIFIED 2026-07-13, cursor-agent 2026.07.01-41b2de7)
+
+Cursor Agent CLI: the `cursor-agent` binary at `~/.local/bin/cursor-agent`.
+Verified as a CREWMATE/scout harness only.
+Secondmate use is UNVERIFIED: cursor-agent's TUI runs as a bare `node` process, so `#{pane_current_command}` is not attributable back to cursor-agent (the same gap as pi), so `bin/backends/tmux.sh`'s agent-liveness match deliberately omits cursor-agent and the session-start liveness sweep reads a cursor-agent pane as `unknown`, never a confident `dead`, so do not rely on secondmate respawn for cursor-agent until that is verified.
+
+| Fact | Value |
+|---|---|
+| Launch | `cursor-agent --force "$(cat <brief>)"` (positional prompt = initial instruction; no `--print` so the interactive TUI stays live for supervision) |
+| Autonomy | `--force` (alias `--yolo`, shown as "Run Everything" bottom-right): auto-approves file CRUD + shell. MCP servers can still gate unless `--approve-mcps` is passed, so a task depending on user MCP tools can stall - keep cursor-agent crews on file/bash work or expect a gate |
+| Busy-pane signature | footer `ctrl+c to stop` shown iff a turn is running, preceded by a braille spinner and a `Working` (thinking) or `Running` (tool-exec) line. Idle shows only the `→ Add a follow-up` composer and no `ctrl+c to stop`. `bin/fm-watch.sh` and `bin/fm-tmux-lib.sh` match the ASCII `ctrl+c to stop` to avoid the braille spinner glyph |
+| Interrupt | single Escape does nothing; single Ctrl+C cancels the running turn (tool line shows `Cancelled`) and returns to idle without quitting |
+| Exit command | double Ctrl+C when idle: the first prints `Press Ctrl+C again to exit`, the second exits to the shell (single Ctrl+C on idle is a no-op). On exit it prints `To resume this session: agent --resume=<session-id>` |
+| Resume | `cursor-agent --resume=<session-id>` resumes a specific session; `--resume` with no id opens an interactive picker; `--continue` continues the previous session |
+| Env marker | `CURSOR_AGENT=1` (also `CURSOR_INVOKED_AS=cursor-agent`, `CURSOR_CONVERSATION_ID`, `CURSOR_ASKPASS_*`); `bin/fm-harness.sh` keys on `CURSOR_AGENT` because the TUI runs as a bare `node` process and ancestry alone is not enough |
+| Model/effort | `cursor-agent --model <model>` is supported (e.g. `sonnet-4-thinking`, `gpt-5`, or a parameterized `claude-opus-4-8[context=1m,effort=high]`). Effort is embedded in the parameterized model string, not a separate flag, so `fm-spawn` passes `--model` but no effort flag, and dispatch validation treats any effort for cursor-agent as unsupported |
+| Turn-end | no verified firstmate turn-end hook. Supervision relies on the crewmate status-file protocol (signal wakes) plus the busy-signature/stale detection above. No worktree or global hook is installed |
+
+Trust dialog: the FIRST launch in a workspace shows a bordered `⚠ Workspace Trust Required` dialog with `[a] Trust this workspace` and `[q] Quit`; accept by sending the key `a` (verified in a scratch repo).
+The `--trust` flag only works with `--print`/headless mode, so for the live TUI firstmate accepts the `[a]` dialog exactly like claude's/grok's trust dialogs.
+Trust is persisted per workspace: later launches in the same directory launch straight into work with no re-prompt (verified).
+cursor-agent is NOT a verified PRIMARY firstmate harness: it has no supervision-protocol or primary turn-end-guard adapter, so firstmate itself keeps running on claude/codex/opencode/pi/grok.
