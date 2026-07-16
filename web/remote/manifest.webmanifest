@@ -1,0 +1,13 @@
+{
+  "name": "firstmate remote",
+  "short_name": "fm remote",
+  "description": "Drive a live Claude Code / Codex session from your phone over the LAN.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

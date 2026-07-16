@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <title>firstmate remote</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="bar">
+    <span id="title">firstmate remote</span>
+    <span id="status" class="status disconnected" title="connection status">offline</span>
+  </header>
+
+  <section id="pairing" hidden>
+    <h1>Pair this phone</h1>
+    <p>Enter the secret code shown on the laptop.</p>
+    <input id="code" type="text" inputmode="text" autocomplete="off"
+           autocapitalize="off" spellcheck="false" placeholder="xxxx-xxxx-xxxx-xxxx">
+    <button id="pair">Connect</button>
+    <p id="pair-error" class="error" hidden></p>
+  </section>
+
+  <main id="log" aria-live="polite"></main>
+
+  <form id="composer" autocomplete="off">
+    <button id="mic" type="button" title="Dictate a command" aria-label="Dictate">🎤</button>
+    <textarea id="cmd" rows="1" placeholder="Type a command for the session..."
+              enterkeyhint="send"></textarea>
+    <button id="send" type="submit" title="Send command">Send</button>
+  </form>
+  <div id="mic-status" class="mic-status" hidden></div>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="firstmate remote">
+  <rect width="512" height="512" rx="96" fill="#0b1020"/>
+  <g fill="none" stroke="#5b8cff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="256" cy="150" r="34"/>
+    <line x1="256" y1="184" x2="256" y2="404"/>
+    <line x1="176" y1="232" x2="336" y2="232"/>
+    <path d="M136 300 q120 120 240 0"/>
+    <line x1="136" y1="300" x2="118" y2="272"/>
+    <line x1="376" y1="300" x2="394" y2="272"/>
+  </g>
+</svg>
