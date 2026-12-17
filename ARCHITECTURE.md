@@ -33,17 +33,21 @@ It is not a Claude session, it never edits a project, and it never touches first
 | `jacksparrow/engine.py` | What both engines share: the event vocabulary, voice modes, showing first-mate news |
 | `jacksparrow/cascade.py` | TTS/STT engine: Deepgram Flux in, Claude Haiku, ElevenLabs out, barge-in |
 | `jacksparrow/speech.py` | Deepgram Flux streaming client and ElevenLabs streaming synthesis |
+| `jacksparrow/local.py` | Local engine: energy-gated turns transcribed by Whisper, Kokoro synthesis |
+| `jacksparrow/local_catalog.py` | Local model catalog, refresh from faster-whisper, Hugging Face and GitHub, downloads |
+| `jacksparrow/echo.py` | Echo avoidance: the echo filter, the Eagle voice gate and voice enrollment |
 | `jacksparrow/gptlive.py` | Full duplex engine: GPT-Live session, client delegation, idle pause |
 | `jacksparrow/server.py` | HTTP and WebSocket server, sessions, engine switching, polling firstmate |
 | `jacksparrow/admin.py` | Settings-page endpoints: save keys, test-drive models, list and pick voices |
-| `jacksparrow/ui/` | The app: `index.html` (layout and theme) and `app.js` (behaviour, demo mode) |
+| `jacksparrow/ui/` | The app: `index.html` (layout and theme), `app.js` (deck, voice, demo mode) and `settings.js` (mode tabs, keys, local models, echo avoidance, window mode) |
+| `jacksparrow/desktop/` | Electron shell: splash, starting and stopping the gateway, Desktop and Mobile-like windows |
 | `bin/fm-captain-say.sh` | The first mate's outbound channel: one JSON record per message in `state/captain-outbox/` |
 | `.agents/skills/jacksparrow-voice/` | Tells a first mate when to use that channel and how to treat voice notes |
 | `tests/jacksparrow.test.sh` | The offline contract (see the last section) |
 
-## One brain, two engines
+## One brain, three engines
 
-Both engines use the same front desk, so the same tools, read scope and safety rules apply whichever voice is talking.
+Every engine uses the same front desk, so the same tools, read scope and safety rules apply whichever voice is talking.
 
 The front desk is Claude Haiku with six tools: `get_fleet_status`, `list_decisions`, `list_projects`, `hand_over`, `answer_decision` and `stay_silent`.
 Its prompt makes it a relay that never claims to have done the work; real work always becomes a firstmate inbox note in the captain's own words.
@@ -53,6 +57,12 @@ The browser streams 16 kHz PCM only around speech.
 Deepgram Flux transcribes and emits turn events; `EndOfTurn` sends the transcript to the front desk, whose streamed reply is cut into sentences and spoken by ElevenLabs as 24 kHz PCM, so audio starts before the reply ends.
 `StartOfTurn` while audio is playing is a barge-in: queued speech is dropped, synthesis is cancelled, the browser flushes playback, and the interrupted reply is marked `[interrupted]` in the conversation so the model knows what was actually heard.
 Without a Deepgram key the browser's speech recognizer sends final transcripts instead; without an ElevenLabs key the browser's voice speaks.
+
+**Local engine.**
+It is the TTS/STT engine with on-machine stand-ins.
+`LocalSTT` cuts the open microphone into turns by voice energy (a turn starts after 200 ms of voice and ends after a configurable silence) and emits the same `StartOfTurn` and `EndOfTurn` events as Flux, transcribing each finished turn with faster-whisper.
+`LocalTTS` speaks each sentence with kokoro-onnx at 24 kHz.
+Models live under `state/jacksparrow/models/`; the catalog of what can be downloaded is refreshed from the installed faster-whisper, Hugging Face and the kokoro-onnx GitHub releases, and cached in `state/jacksparrow/catalog.json`.
 
 **Full duplex engine.**
 GPT-Live holds the whole spoken conversation and handles interruptions itself.
@@ -78,6 +88,21 @@ The screen always shows the full text.
 In Brief, a first-mate message longer than about two sentences is spoken as a summary: the first-mate's own `--spoken` line if given, otherwise a short Claude Haiku summary, otherwise a rule-based one that keeps the first sentence, the most significant ones, and always the question being asked.
 Links, code and paths are never read aloud; a pull-request link is spoken as "pull request 42".
 
+## Echo avoidance
+
+Off by default and saved with the app's settings.
+When on, the gateway keeps the app's recent spoken words, and a transcript that mostly repeats them is ignored both as a barge-in and as a new turn; barge-in words such as "stop" always count.
+Local turns start without words, so while the app is talking such a turn waits for its transcript before it counts.
+The browser also needs louder, longer speech to stream while the app is talking, and lets the gateway judge browser-recognizer speech heard during playback.
+With a Picovoice AccessKey and an enrolled voice, each app window runs a voice gate on incoming audio before any engine sees it: audio that does not score as the captain's voice becomes silence, with a 400 ms look-ahead so sentence starts survive.
+The enrolled profile is stored with owner-only permissions in `state/jacksparrow/voice-profile.bin`.
+
+## Desktop app
+
+The Electron shell shows an original animated splash, starts `python3 -m jacksparrow` from the repository unless a gateway already answers on the port, and loads the gateway's page.
+It grants the microphone only to that page, opens other links in the default browser, and stops a gateway it started when it quits.
+The page reaches the window only through a preload bridge with two calls, get and set window mode: Desktop fills the screen's work area, Mobile-like is 440 × 760 with a minimum width of 360.
+
 ## Safety boundaries
 
 - **Nothing changes a project.** The gateway's only writes into firstmate are inbox notes, its own `state/jacksparrow/` files, and (from the Settings page) the home's `.env` and `config/jacksparrow-voice-id`.
@@ -86,6 +111,7 @@ Links, code and paths are never read aloud; a pull-request link is spoken as "pu
 - **Destructive decisions need the screen.** Decisions or answers that mention deleting, discarding, forcing, resetting, reverting or credentials are refused by voice. A tap on a decision card is explicit and goes straight through.
 - **The first mate keeps authority.** A decision answer arrives as an inbox note; the first mate records it through its own captain-hold lifecycle and applies its usual merge and destructive-action rules.
 - **Keys stay local.** They are saved with owner-only permissions in the gitignored `.env` and the app only ever sees whether a key is set.
+- **Installs are explicit.** The local engines are installed or upgraded only when the captain taps the button, into the gateway's own Python, and models are downloaded only on request.
 - **Network exposure is opt-in.** The gateway binds to loopback; binding elsewhere requires a token in the URL.
 
 ## Browser and gateway protocol
@@ -94,7 +120,8 @@ JSON text frames carry `{"t": kind, ...}`; binary frames carry audio.
 
 - **App to gateway:** `hello`, `text`, `transcript` (browser recognizer), `mic`, `playback`, `barge`, `settings` (`engine`, `voice_mode`), `decide` (`id`, `answer`), and 16-bit mono PCM at the engine's input rate.
 - **Gateway to app:** `hello`, `engine`, `settings`, `status`, `msg`, `delta`, `end` (with the spoken version), `say` (browser voice), `stop` (flush playback), `caption`, `turn`, `notice`, and PCM frames prefixed with a 4-byte little-endian sample rate.
-- **Settings page (HTTP):** `GET /api/setup`, `POST /api/keys`, `POST /api/test/<provider>`, `GET /api/voices`, `POST /api/voice`.
+- **Settings page (HTTP):** `GET /api/setup`, `POST /api/keys`, `POST /api/test/<provider>`, `GET /api/voices`, `POST /api/voice`, `GET /api/local`, `POST /api/local/{refresh,download,delete,install,test-voice,test-hearing}`, `POST /api/echo/{enroll,forget}`.
+- **Settings messages over the WebSocket:** `settings` also carries `echo` (on or off) and `local` (Whisper and Kokoro models, voice, speed, language, end silence).
 
 ## Testing
 
@@ -103,7 +130,7 @@ Live providers are exercised from the Settings page's test drives.
 
 ## Next steps
 
-- A local wake word and speaker check (for shared rooms) ahead of the voice gate.
-- Silero voice detection in the browser in place of the energy gate.
+- A local wake word ahead of the voice gate.
+- Silero voice detection in place of the energy gates in the browser and in local mode.
 - Push notifications to the phone when no app window is open.
 - ElevenLabs' WebSocket input streaming, to keep prosody across sentences.

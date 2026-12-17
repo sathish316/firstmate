@@ -29,7 +29,8 @@
 > **Jacksparrow: the voice fork of firstmate.**
 > This fork adds Jacksparrow, a pirate-themed voice and text app for talking to your first mate while it works in the background.
 > Speak or type orders, hear replies and alerts read back in full or as brief summaries, and answer decisions with a tap, with no push-to-talk.
-> It has two voice modes, switchable from the app: **TTS/STT mode** (Deepgram Flux speech to text, Claude Haiku, ElevenLabs text to speech) and **full duplex mode** (OpenAI GPT-Live, which listens while it talks, with Claude Haiku running the actions).
+> It has three voice modes, switchable from the app: **Cloud STT/TTS** (Deepgram Flux speech to text, Claude Haiku, ElevenLabs text to speech), **Local STT/TTS** (open-source Whisper and Kokoro running on your computer) and **Full duplex** (OpenAI GPT-Live, which listens while it talks, with Claude Haiku running the actions).
+> It runs in a browser or as an Electron desktop app with full-size and phone-sized windows, and has optional echo avoidance for speaker setups.
 > Start with [SETUP.md](SETUP.md) for every model and API key each mode needs, and [ARCHITECTURE.md](ARCHITECTURE.md) for how it fits around firstmate.
 > Everything below describes firstmate itself, unchanged.
 

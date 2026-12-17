@@ -193,9 +193,59 @@ assert "renamed" not in firstmate[0]["spoken"], firstmate
   pass "the mock gateway queues a typed order and speaks a brief first-mate alert"
 }
 
+test_echo_filter_and_voice_gate() {
+  python3 -I -c "
+import sys, array; sys.path.insert(0, '$ROOT')
+from jacksparrow.echo import EchoFilter, VoiceGate
+now = [0.0]; clock = lambda: now[0]
+f = EchoFilter(clock=clock)
+f.spoke('Aye, captain. Two jobs in flight and one pull request ready for review.')
+assert f.is_echo('two jobs in flight and one pull request')
+assert not f.is_echo('fix the login test in the web project')
+assert not f.is_echo('stop'), 'a barge-in word must always interrupt'
+now[0] = 60.0
+assert not f.is_echo('two jobs in flight and one pull request'), 'old speech must expire'
+gate = VoiceGate(lambda s: 0.9 if max(abs(x) for x in s) > 1000 else 0.1, min_samples=4000,
+                 lookahead_ms=400, clock=clock)
+loud = array.array('h', [5000] * 1280).tobytes(); other = array.array('h', [300] * 1280).tobytes()
+out = []
+for i, chunk in enumerate([other] * 8 + [loud] * 10 + [other] * 30):
+    now[0] = i * 0.08
+    a = array.array('h'); a.frombytes(gate.process(chunk, 16000)); out.append(max(a) if a else None)
+assert 5000 in out, 'the captain\\'s voice must pass'
+assert out[-1] == 0, 'other audio must become silence once the captain stops'
+" || fail "echo avoidance let the app's own voice through or blocked the captain"
+  pass "the echo filter ignores the app's own words and the voice gate silences everyone else"
+}
+
+test_local_turns_are_transcribed() {
+  python3 -I -c "
+import sys, array, math, asyncio; sys.path.insert(0, '$ROOT')
+import jacksparrow.local as L
+class Seg:
+    text = ' fix the login test '
+class Model:
+    def transcribe(self, samples, **kw): return [Seg()], None
+L._MODELS['/stand-in'] = Model()
+events = []
+async def on(e): events.append((e['event'], e.get('transcript')))
+async def main():
+    stt = L.LocalSTT('/stand-in', 'en', on, end_silence_ms=400)
+    quiet = array.array('h', [0] * 1280).tobytes()
+    voice = array.array('h', [int(6000 * math.sin(i / 5)) for i in range(1280)]).tobytes()
+    for c in [quiet] * 10 + [voice] * 15 + [quiet] * 10: await stt.send(c)
+    await asyncio.sleep(0.3)
+asyncio.run(main())
+assert events == [('StartOfTurn', ''), ('EndOfTurn', 'fix the login test')], events
+" || fail "local mode did not turn speech followed by silence into one transcribed turn"
+  pass "local mode turns speech then silence into one transcribed turn"
+}
+
 fm_test_run \
   test_outbox_reaches_the_app_once \
   test_work_goes_through_the_inbox \
   test_spoken_decisions_need_a_later_yes \
   test_brief_speech_keeps_the_question \
-  test_gateway_mock_round_trip
+  test_gateway_mock_round_trip \
+  test_echo_filter_and_voice_gate \
+  test_local_turns_are_transcribed
