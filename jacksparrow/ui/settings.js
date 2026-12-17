@@ -188,6 +188,22 @@ function renderEcho(){
 }
 $('echo-on').onchange = () => { S.settings.echo = $('echo-on').checked; A.send({t:'settings', echo:S.settings.echo}); renderEcho(); };
 
+/* ---------- views: which tabs to show, and sample data ---------- */
+function renderViews(){
+  const body = $('views-body'); if (!body) return; body.textContent = '';
+  const toggle = (label, blurb, checked, onchange) => {
+    const input = el('input', {type:'checkbox', checked}); input.onchange = () => onchange(input.checked);
+    return el('label', {className:'opt' + (checked ? ' on' : '')}, input, el('span', {}, el('b', {textContent:label}), blurb ? el('small', {textContent:blurb}) : null));
+  };
+  body.append(toggle('Use sample data', 'A made-up fleet across four projects, instead of your first mate\u2019s records.', !!S.settings.sample_data,
+    on => { S.settings.sample_data = on; A.send({t:'settings', sample_data:on}); renderViews(); }));
+  const titles = window.JSViews ? JSViews.titles() : [];
+  for (const [name, title] of titles) {
+    const on = !(S.settings.views && S.settings.views[name] === false);
+    body.append(toggle(title, null, on, v => { S.settings.views = {...(S.settings.views || {}), [name]:v}; A.send({t:'settings', views:{[name]:v}}); renderViews(); window.JSViews && JSViews.sync(); }));
+  }
+}
+
 /* ---------- desktop window mode (only inside the Electron app) ---------- */
 const WINDOW_MODES = [
   ['desktop', 'Desktop', 'A full-size window that fills the screen.'],
@@ -211,6 +227,7 @@ function render(){
   ({deepgram:cloudTab, local:localTab, 'gpt-live':duplexTab})[tab](body);
   for (const b of document.querySelectorAll('#modes button')) b.setAttribute('aria-pressed', b.dataset.mode === S.settings.voice_mode);
   renderEcho();
+  renderViews();
   renderWindow();
 }
 async function refreshSetup(){

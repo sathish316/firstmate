@@ -85,6 +85,24 @@ h2:first-child{margin-top:4px}
 .result.ok{color:var(--ok)}.result.bad{color:var(--red)}
 .key a{color:var(--brass-hi);font-size:14px}
 .back{background:none;color:var(--brass-hi);padding:0;min-height:44px;font-size:15px}
+.viewtabs{background:var(--deep);border-bottom:1px solid var(--line)}
+.viewtabs .wrap{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding-block:6px}
+.viewtabs button{flex:none;min-height:36px;border-radius:99px;padding:0 14px;background:none;color:var(--mute);font-size:14px}
+.viewtabs button[aria-selected=true]{background:var(--hull);color:var(--brass-hi);font-weight:600}
+#stage{flex:1;display:flex;min-height:0}
+#stage>main,#stage>section{flex:1;overflow-y:auto;min-width:0}
+#view{padding-block:14px 24px}
+#view .wrap{max-width:1100px}
+body.viewing #main{display:none}
+@media(min-width:1100px){body.viewing #main{display:block;flex:0 0 380px;border-left:1px solid var(--line)}body.viewing #main .wrap{max-width:none}}
+.vhead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.vhead h3{font:400 26px/1.1 "Pirata One",Georgia,serif;color:var(--parch);margin:0;flex:1}
+.badge{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--hull);color:var(--mute)}
+.badge.sample{background:var(--brass);color:var(--deep)}
+.vcard{background:var(--hull);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.vcard b{display:block}.vcard small{display:block;color:var(--mute);font-size:13px}
+.vcard a{color:var(--brass-hi);font-size:13px}
+.empty-view{color:var(--mute);padding:20px 0}
 @media(max-width:430px){.brand{font-size:21px}.top .seg button{padding:0 7px;font-size:12.5px}.gear{width:40px}}
 .tabs{display:flex;flex-wrap:wrap;border-radius:14px;margin-bottom:14px}.tabs button{flex:1;border-radius:11px}
 .panel{background:var(--deep);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
@@ -111,12 +129,16 @@ pre.log{font-size:12px;max-height:160px;overflow:auto;background:var(--sea);padd
 </div></header>
 
 <div id="chat" class="band" style="display:contents">
+  <nav class="band viewtabs" aria-label="Views"><div class="wrap" id="viewtabs" role="tablist"></div></nav>
   <div class="band tally"><div class="wrap"><span id="conn" class="dot"></span><span id="tally">Connecting…</span></div></div>
+  <div id="stage">
+  <section id="view" class="band" hidden aria-live="polite"></section>
   <main id="main" class="band"><div class="wrap">
     <div id="cards"></div>
     <div class="empty" id="empty"><p class="big">All hands on deck</p><p>Tap the compass and give your orders. No button to hold.</p></div>
     <div class="thread" id="thread" aria-live="polite"></div>
   </div></main>
+  </div>
   <div class="dock band"><div class="wrap">
     <p class="caption" id="caption">Mic is off</p>
     <div class="controls">
@@ -140,6 +162,9 @@ pre.log{font-size:12px;max-height:160px;overflow:auto;background:var(--sea);padd
     <button role="tab" data-tab="deepgram">Cloud STT/TTS</button><button role="tab" data-tab="local">Local STT/TTS</button><button role="tab" data-tab="gpt-live">Full duplex</button>
   </div>
   <section id="tab-body" role="tabpanel"></section>
+  <h2>Views</h2>
+  <p class="note">Switch off any tab you don't want. Sample data fills every view with a made-up fleet, for demos or before your first mate has work.</p>
+  <div class="choice" id="views-body"></div>
   <h2>Spoken replies</h2>
   <div class="seg" role="group" aria-label="Spoken replies" id="modes" style="display:inline-flex">
     <button data-mode="full">Speak all</button><button data-mode="brief">Brief</button><button data-mode="text">Silent</button></div>
@@ -153,3 +178,4 @@ pre.log{font-size:12px;max-height:160px;overflow:auto;background:var(--sea);padd
 
 <script src="app.js"></script>
 <script src="settings.js"></script>
+<script src="views.js"></script>

@@ -22,11 +22,13 @@ import asyncio
 import ipaddress
 import json
 import os
+import re
 import secrets
 import struct
 
 from aiohttp import ClientSession, WSMsgType, web
 
+from .activity import Activity
 from .admin import Admin
 from .bridge import Bridge, BridgeError
 from .cascade import CascadeEngine
@@ -109,6 +111,7 @@ class Gateway:
         self.prefs_path = os.path.join(self.bridge.own_state, "settings.json")
         self.catalog = Catalog(self.bridge.own_state)
         self.install_job = {}
+        self.activity = Activity(settings.home, self.bridge)
         self.prefs = self._load_prefs()
         self.last_status = None
         self._bind = (settings.host, settings.port)
@@ -144,7 +147,8 @@ class Gateway:
 
     def _load_prefs(self):
         prefs = {"engine": self.settings.engine, "voice_mode": self.settings.voice_mode,
-                 "echo": False, "local": dict(LOCAL_DEFAULTS)}
+                 "echo": False, "local": dict(LOCAL_DEFAULTS), "sample_data": False,
+                 "views": dict(VIEW_DEFAULTS), "theme": "night"}
         try:
             with open(self.prefs_path, encoding="utf-8") as handle:
                 saved = json.load(handle)
@@ -157,6 +161,7 @@ class Gateway:
         if isinstance(saved.get("echo"), bool):
             prefs["echo"] = saved["echo"]
         prefs["local"].update(_clean_local(saved.get("local")))
+        _apply_view_prefs(prefs, saved)
         self.prefs = prefs
         if not self.engines()[prefs["engine"]]["available"]:
             prefs["engine"] = "deepgram"
@@ -236,9 +241,16 @@ class Gateway:
         return web.FileResponse(os.path.join(UI_DIR, "index.html"),
                                 headers={"Content-Type": "text/html; charset=utf-8"})
 
+    async def view_script(self, request):
+        name = request.match_info["name"]
+        path = os.path.join(UI_DIR, "views", name)
+        if not re.fullmatch(r"[a-z]+\.js", name) or not os.path.isfile(path):
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Content-Type": "text/javascript; charset=utf-8"})
+
     async def static(self, request):
         name = request.match_info["name"]
-        if name not in ("app.js", "settings.js"):
+        if name not in ("app.js", "settings.js", "views.js"):
             raise web.HTTPNotFound()
         return web.FileResponse(os.path.join(UI_DIR, name),
                                 headers={"Content-Type": "text/javascript; charset=utf-8"})
@@ -304,6 +316,7 @@ class Gateway:
         if isinstance(data.get("local"), dict):
             self.prefs["local"].update(_clean_local(data["local"]))
             restart = self.prefs["engine"] == "local"
+        _apply_view_prefs(self.prefs, data)
         if isinstance(data.get("echo"), bool):
             self.prefs["echo"] = data["echo"]
             for other in self.sessions:
@@ -382,6 +395,25 @@ class Gateway:
                 await session.send_event("status", **status)
 
 
+VIEWS = ("crew", "log", "decisions", "prs", "workers", "projects", "usage")
+VIEW_DEFAULTS = {name: True for name in VIEWS}
+THEMES = ("night", "parchment", "kraken", "sunset")
+
+
+def _apply_view_prefs(prefs, data):
+    """Merge the views, sample-data and theme settings, ignoring anything unknown."""
+    if not isinstance(data, dict):
+        return
+    if isinstance(data.get("sample_data"), bool):
+        prefs["sample_data"] = data["sample_data"]
+    if isinstance(data.get("views"), dict):
+        for name, on in data["views"].items():
+            if name in VIEWS and isinstance(on, bool):
+                prefs["views"][name] = on
+    if data.get("theme") in THEMES:
+        prefs["theme"] = data["theme"]
+
+
 LOCAL_DEFAULTS = {"whisper": "small.en", "kokoro": "kokoro-v1.0.int8", "voice": "bm_george",
                   "speed": 1.0, "language": "en", "end_silence_ms": 800}
 
@@ -430,6 +462,7 @@ def build_app(settings):
     app["gateway"] = gateway
     app.router.add_get("/", gateway.index)
     app.router.add_get("/ws", gateway.websocket)
+    app.router.add_get("/views/{name}", gateway.view_script)
     app.router.add_get("/{name}", gateway.static)
     Admin(gateway).routes(app)
     app.on_startup.append(gateway.on_startup)

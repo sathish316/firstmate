@@ -94,6 +94,8 @@ class Admin:
         app.router.add_post("/api/voice", self.save_voice)
         app.router.add_post("/api/echo/enroll", self.enroll)
         app.router.add_post("/api/echo/forget", self.forget_voice)
+        app.router.add_get("/api/activity", self.activity)
+        app.router.add_get("/api/activity/peek", self.peek)
         app.router.add_get("/api/local", self.local_view)
         app.router.add_post("/api/local/refresh", self.local_refresh)
         app.router.add_post("/api/local/download", self.local_download)
@@ -152,6 +154,31 @@ class Admin:
         voices = [{"id": v.get("voice_id"), "name": v.get("name"),
                    "category": v.get("category")} for v in data.get("voices", [])]
         return web.json_response({"voices": voices})
+
+    # -------------------------------------------------- activity views
+
+    async def activity(self, request):
+        self._guard(request)
+        from .activity import sample
+        if self.gateway.prefs.get("sample_data"):
+            return web.json_response(sample())
+        try:
+            data = await asyncio.to_thread(self.gateway.activity.live)
+        except Exception as exc:  # noqa: BLE001 - the views show the reason
+            return web.json_response({"error": "Could not read firstmate's records: {}".format(exc)[:400]})
+        return web.json_response(data)
+
+    async def peek(self, request):
+        self._guard(request)
+        task_id = request.query.get("id", "")
+        if self.gateway.prefs.get("sample_data"):
+            from .activity import SAMPLE_TERMINAL
+            return web.json_response({"lines": SAMPLE_TERMINAL.get(task_id, ["(no output yet)"])})
+        try:
+            lines = await asyncio.to_thread(self.gateway.activity.peek, task_id)
+        except Exception as exc:  # noqa: BLE001 - shown in the view
+            return web.json_response({"error": str(exc)[:300], "lines": []})
+        return web.json_response({"lines": lines})
 
     # -------------------------------------------------- local mode
 

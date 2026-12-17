@@ -167,6 +167,7 @@ function paintSettings(){
   for (const name of ['deepgram', 'local', 'gpt-live']) $('eng-' + name).setAttribute('aria-pressed', S.settings.engine === name);
   $('mode').textContent = modeName[S.settings.voice_mode];
   if (window.JSSettings) JSSettings.paint();
+  if (window.JSViews) JSViews.sync();
 }
 
 /* ---------------- gateway events ---------------- */
@@ -175,7 +176,7 @@ function onEvent(e){
     case 'hello': S.config = e.config; S.settings = e.settings; S.echo = e.echo; paintSettings(); break;
     case 'engine': S.inputRate = e.input_rate; S.settings.engine = e.name; paintSettings();
       if (S.micOn) { micStop(); S.micOn = true; micStart().catch(err => notice('Microphone: ' + err.message)); } break;
-    case 'settings': S.settings = {engine:e.engine, voice_mode:e.voice_mode, echo:e.echo, local:e.local}; S.echo = e.echo_status; paintSettings(); break;
+    case 'settings': { const {t, echo_status, ...rest} = e; S.settings = rest; S.echo = echo_status; paintSettings(); break; }
     case 'status': status(e); break;
     case 'msg': msg(e); break;
     case 'delta': delta(e); break;
