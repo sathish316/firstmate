@@ -347,6 +347,11 @@ class Gateway:
         answer = (data.get("answer") or "").strip()
         if not decision_id or not answer:
             return
+        if self.prefs.get("sample_data") and self.bridge.decision_title(decision_id) is None:
+            # A sample decision is not in firstmate's records: answer only in the app.
+            await session.send_event("notice", text="Sample data: your answer ({}) was not sent "
+                                     "to the first mate.".format(answer[:80]))
+            return
         try:
             await asyncio.to_thread(self.bridge.answer_decision, decision_id, answer)
             text = "Your answer ({}) is with the first mate.".format(answer)
