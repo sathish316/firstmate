@@ -238,7 +238,7 @@ class Gateway:
 
     async def static(self, request):
         name = request.match_info["name"]
-        if name not in ("app.js",):
+        if name not in ("app.js", "settings.js"):
             raise web.HTTPNotFound()
         return web.FileResponse(os.path.join(UI_DIR, name),
                                 headers={"Content-Type": "text/javascript; charset=utf-8"})

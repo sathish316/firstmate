@@ -85,12 +85,26 @@ h2:first-child{margin-top:4px}
 .result.ok{color:var(--ok)}.result.bad{color:var(--red)}
 .key a{color:var(--brass-hi);font-size:14px}
 .back{background:none;color:var(--brass-hi);padding:0;min-height:44px;font-size:15px}
+@media(max-width:430px){.brand{font-size:21px}.top .seg button{padding:0 7px;font-size:12.5px}.gear{width:40px}}
+.tabs{display:flex;flex-wrap:wrap;border-radius:14px;margin-bottom:14px}.tabs button{flex:1;border-radius:11px}
+.panel{background:var(--deep);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+.panel .row{margin-top:10px}
+.model{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.model:first-of-type{border-top:0}.model b{font-size:15px}.model small{grid-column:1/-1;color:var(--mute);font-size:13px}
+.model .row{grid-column:1/-1;margin-top:0}.model .row button{min-height:38px;font-size:14px;background:var(--line)}
+.model.on{box-shadow:inset 3px 0 0 var(--brass);padding-left:10px}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;grid-column:1/-1}.bar i{display:block;height:100%;background:var(--brass)}
+.field{display:grid;gap:4px;margin-top:10px}.field span{font-size:14px;color:var(--mute)}
+input[type=range]{width:100%;accent-color:var(--brass)}
+pre.log{font-size:12px;max-height:160px;overflow:auto;background:var(--sea);padding:8px;border-radius:8px;white-space:pre-wrap}
+.use{background:var(--brass);color:var(--deep);font-weight:600;padding:0 14px}
 </style>
 
 <header class="top band"><div class="wrap">
   <h1 class="brand">Jacksparrow</h1>
   <div class="seg" role="group" aria-label="Voice engine">
-    <button id="eng-deepgram" aria-pressed="true" title="Speech to text, then text to speech">TTS/STT</button>
+    <button id="eng-deepgram" aria-pressed="true" title="Cloud speech to text and text to speech">Cloud</button>
+    <button id="eng-local" aria-pressed="false" title="Whisper and Kokoro on this computer">Local</button>
     <button id="eng-gpt-live" aria-pressed="false" title="Full duplex">Duplex</button>
   </div>
   <button id="gear" class="gear" aria-label="Settings">⚙</button>
@@ -121,25 +135,20 @@ h2:first-child{margin-top:4px}
 
 <main id="settings" class="band" hidden><div class="wrap">
   <button class="back" id="back">← Back to the deck</button>
-  <h2>Voice engine</h2>
-  <div class="choice">
-    <label class="opt" id="opt-deepgram"><input type="radio" name="engine" value="deepgram">
-      <span><b>TTS/STT mode</b><small>Deepgram Flux hears you, Claude Haiku answers, ElevenLabs speaks. Cheapest; stops talking when you talk.</small><span class="need" data-needs="anthropic deepgram elevenlabs"></span></span></label>
-    <label class="opt" id="opt-gpt-live"><input type="radio" name="engine" value="gpt-live">
-      <span><b>Full duplex mode</b><small>GPT-Live listens while it talks and handles interruptions itself; Claude Haiku still runs the tools. About $3 an hour while connected.</small><span class="need" data-needs="openai anthropic"></span></span></label>
+  <h2>Voice mode</h2>
+  <div class="seg tabs" role="tablist" aria-label="Voice modes">
+    <button role="tab" data-tab="deepgram">Cloud STT/TTS</button><button role="tab" data-tab="local">Local STT/TTS</button><button role="tab" data-tab="gpt-live">Full duplex</button>
   </div>
-  <h2>Keys and test drives</h2>
-  <p class="note">Keys are saved in your firstmate home's private .env file and never shown again in full.</p>
-  <div id="keys"></div>
-  <h2>Quartermaster's voice</h2>
-  <div class="key"><small>ElevenLabs voice for TTS/STT mode. Without one, your browser's voice is used.</small>
-    <div class="row"><select id="voice" aria-label="Voice"><option value="">Add an ElevenLabs key to list voices</option></select>
-      <button id="voice-save" class="save">Use voice</button><button id="voice-play">Play sample</button></div>
-    <div class="result" id="voice-result"></div></div>
+  <section id="tab-body" role="tabpanel"></section>
   <h2>Spoken replies</h2>
   <div class="seg" role="group" aria-label="Spoken replies" id="modes" style="display:inline-flex">
     <button data-mode="full">Speak all</button><button data-mode="brief">Brief</button><button data-mode="text">Silent</button></div>
   <p class="note">Brief reads long reports from the first mate as one or two sentences; the full text stays on screen.</p>
+  <h2>Echo avoidance</h2>
+  <label class="opt" for="echo-on"><input type="checkbox" id="echo-on">
+    <span><b>Ignore the app's own voice</b><small>For laptop speakers or loud rooms. Off is fine with headphones or AirPods.</small></span></label>
+  <div id="echo-body"></div>
 </div></main>
 
 <script src="app.js"></script>
+<script src="settings.js"></script>

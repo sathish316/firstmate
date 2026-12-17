@@ -5,9 +5,13 @@ const $ = id => document.getElementById(id);
 const S = {ws:null, demo:false, config:{}, keys:{}, settings:{engine:'deepgram', voice_mode:'brief'},
   inputRate:16000, micOn:false, hearing:false, turnOpen:false, playing:false, msgs:{}, said:false};
 const token = new URLSearchParams(location.search).get('token');
-const api = (path, body) => fetch(path + (token ? '?token=' + encodeURIComponent(token) : ''),
-  body === undefined ? {} : {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)})
-  .then(r => r.json());
+const api = (path, body) => {
+  const sep = path.includes('?') ? '&' : '?', url = path + (token ? sep + 'token=' + encodeURIComponent(token) : '');
+  const opts = body === undefined ? {} : body instanceof ArrayBuffer
+    ? {method:'POST', headers:{'content-type':'application/octet-stream'}, body}
+    : {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)};
+  return fetch(url, opts).then(r => r.json());
+};
 
 /* ---------------- conversation ---------------- */
 const who = {you:'You', quartermaster:'Quartermaster', firstmate:'From the first mate'};
@@ -92,14 +96,17 @@ async function micStart(){
   const node = ctx.createScriptProcessor(2048, 1, 1), srcNode = ctx.createMediaStreamSource(stream);
   const ratio = ctx.sampleRate / S.inputRate, frame = Math.round(S.inputRate * 0.08);
   const hang = S.settings.engine === 'gpt-live' ? 2500 : 1500;
-  let acc = [], pre = [], noise = 0.004, lastVoice = 0, streaming = false, idleAt = 0;
+  let acc = [], pre = [], noise = 0.004, lastVoice = 0, streaming = false, idleAt = 0, run = 0;
   node.onaudioprocess = ev => {
     const x = ev.inputBuffer.getChannelData(0);
     for (let i = 0; i < x.length / ratio; i++) acc.push(x[Math.floor(i * ratio)] || 0);
     while (acc.length >= frame) {
       const f = acc.splice(0, frame); let e = 0; for (const v of f) e += v * v;
-      const rms = Math.sqrt(e / f.length), voiced = rms > Math.max(noise * 3, 0.012), now = performance.now();
-      if (!voiced) noise = noise * 0.97 + rms * 0.03; else lastVoice = now;
+      const strict = S.settings.echo && S.playing ? 2.5 : 1;
+      const rms = Math.sqrt(e / f.length), loud = rms > Math.max(noise * 3, 0.012) * strict, now = performance.now();
+      run = loud ? run + 1 : 0;
+      const voiced = loud && (strict === 1 || run >= 3);
+      if (!loud) noise = noise * 0.97 + rms * 0.03; if (voiced) lastVoice = now;
       S.hearing = now - lastVoice < 300;
       const pcm = new Int16Array(f.length); for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-1, Math.min(1, f[i])) * 32767;
       if (voiced || now - lastVoice < hang || S.turnOpen) {
@@ -122,7 +129,7 @@ function recogStart(){
   r.onresult = ev => {
     for (let i = ev.resultIndex; i < ev.results.length; i++) {
       const t = ev.results[i][0].transcript.trim(); if (!t) continue;
-      if (S.playing) { stopAudio(); send({t:'barge'}); }
+      if (S.playing) { if (S.settings.echo) send({t:'barge', text:t}); else { stopAudio(); send({t:'barge'}); } }
       S.hearing = !ev.results[i].isFinal; caption(t);
       if (ev.results[i].isFinal) send({t:'transcript', text:t});
     }
@@ -147,92 +154,28 @@ $('mode').onclick = () => { const order = ['brief', 'full', 'text']; setMode(ord
 function setMode(mode){ S.settings.voice_mode = mode; paintSettings(); send({t:'settings', voice_mode:mode}); if (mode === 'text') stopAudio(); }
 $('form').addEventListener('submit', ev => { ev.preventDefault(); const t = $('say').value.trim(); if (!t) return; outCtx(); send({t:'text', text:t}); $('say').value = ''; });
 $('say').addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); $('form').requestSubmit(); } });
-for (const name of ['deepgram', 'gpt-live']) $('eng-' + name).onclick = () => pickEngine(name);
+for (const name of ['deepgram', 'local', 'gpt-live']) $('eng-' + name).onclick = () => pickEngine(name);
 
-/* ---------------- settings page ---------------- */
-const PROVIDERS = [
-  {id:'anthropic', name:'Anthropic', what:'Claude Haiku front desk: understands you and runs the tools. Both modes.', url:'https://console.anthropic.com/settings/keys'},
-  {id:'deepgram', name:'Deepgram', what:'Flux speech to text and end-of-turn detection. TTS/STT mode.', url:'https://console.deepgram.com/'},
-  {id:'elevenlabs', name:'ElevenLabs', what:'Text to speech, the quartermaster’s voice. TTS/STT mode.', url:'https://elevenlabs.io/app/settings/api-keys'},
-  {id:'openai', name:'OpenAI', what:'GPT-Live full-duplex voice. Full duplex mode.', url:'https://platform.openai.com/api-keys'},
-];
+/* ---------------- mode switch (Settings lives in settings.js) ---------------- */
+const MODE_LABEL = {deepgram:'Cloud', local:'Local', 'gpt-live':'Duplex'};
 function pickEngine(name){
   const e = (S.config.engines || {})[name];
-  if (e && !e.available) { notice('Full duplex needs an OpenAI key. Add it in Settings.'); return showSettings(true); }
+  if (e && !e.available) { notice(MODE_LABEL[name] + ' mode is not ready: ' + e.why + '.'); return window.JSSettings && JSSettings.open(name); }
   send({t:'settings', engine:name});
 }
 function paintSettings(){
-  for (const name of ['deepgram', 'gpt-live']) {
-    $('eng-' + name).setAttribute('aria-pressed', S.settings.engine === name);
-    const radio = document.querySelector('input[name=engine][value="' + name + '"]');
-    radio.checked = S.settings.engine === name; $('opt-' + name).classList.toggle('on', radio.checked);
-  }
-  for (const el of document.querySelectorAll('.need')) {
-    el.textContent = '';
-    for (const p of el.dataset.needs.split(' ')) {
-      const ok = S.keys[p] && S.keys[p].set, s = document.createElement('span');
-      s.className = ok ? 'y' : 'n'; s.textContent = (ok ? '✓ ' : '✗ ') + PROVIDERS.find(x => x.id === p).name + '  '; el.append(s);
-    }
-  }
+  for (const name of ['deepgram', 'local', 'gpt-live']) $('eng-' + name).setAttribute('aria-pressed', S.settings.engine === name);
   $('mode').textContent = modeName[S.settings.voice_mode];
-  for (const b of document.querySelectorAll('#modes button')) b.setAttribute('aria-pressed', b.dataset.mode === S.settings.voice_mode);
+  if (window.JSSettings) JSSettings.paint();
 }
-function keyRow(p){
-  const box = document.createElement('div'); box.className = 'key';
-  const head = document.createElement('header'); const name = document.createElement('b'); name.textContent = p.name;
-  const st = document.createElement('span'); const k = S.keys[p.id] || {};
-  st.className = 'state' + (k.set ? ' set' : ''); st.textContent = k.set ? 'Saved ' + (k.hint || '') : 'Not set';
-  head.append(name, st);
-  const what = document.createElement('small'); what.textContent = p.what + ' ';
-  const link = document.createElement('a'); link.href = p.url; link.textContent = 'Get a key'; what.append(link);
-  const row = document.createElement('div'); row.className = 'row';
-  const input = document.createElement('input'); input.type = 'password'; input.id = 'key-' + p.id; input.autocomplete = 'off';
-  input.placeholder = k.set ? 'Replace key' : 'Paste ' + p.name + ' key'; input.setAttribute('aria-label', p.name + ' API key');
-  const save = document.createElement('button'); save.className = 'save'; save.textContent = 'Save';
-  const test = document.createElement('button'); test.textContent = 'Test drive';
-  const result = document.createElement('div'); result.className = 'result';
-  const show = (ok, text) => { result.className = 'result ' + (ok ? 'ok' : 'bad'); result.textContent = text; };
-  save.onclick = async () => {
-    if (!input.value.trim()) return show(false, 'Paste a key first.');
-    const r = await api('/api/keys', {provider:p.id, value:input.value.trim()});
-    if (r.error) return show(false, r.error);
-    S.keys = r.keys; S.config = r.config; input.value = ''; renderKeys(); paintSettings();
-  };
-  test.onclick = async () => {
-    result.className = 'result'; result.textContent = 'Testing…';
-    const r = await api('/api/test/' + p.id, {});
-    show(r.ok, (r.ok ? '✓ ' : '✗ ') + r.detail + ' (' + r.ms + ' ms)');
-    if (r.audio) playB64(r.audio, r.rate);
-  };
-  if (S.demo) { save.disabled = test.disabled = input.disabled = true; }
-  row.append(input, save, test); box.append(head, what, row, result); return box;
-}
-function renderKeys(){ const k = $('keys'); k.textContent = ''; PROVIDERS.forEach(p => k.append(keyRow(p))); }
-async function loadVoices(){
-  if (S.demo || !(S.keys.elevenlabs && S.keys.elevenlabs.set)) return;
-  const r = await api('/api/voices'); const sel = $('voice'); sel.textContent = '';
-  if (r.error) { $('voice-result').textContent = r.error; return; }
-  for (const v of r.voices) { const o = document.createElement('option'); o.value = v.id; o.textContent = v.name + (v.category ? ' · ' + v.category : ''); o.selected = v.id === S.voiceId; sel.append(o); }
-}
-$('voice-save').onclick = async () => { const r = await api('/api/voice', {voice_id:$('voice').value}); $('voice-result').textContent = r.error || 'Voice saved.'; if (r.config) S.config = r.config; S.voiceId = r.voice_id; };
-$('voice-play').onclick = async () => { $('voice-result').textContent = 'Fetching a sample…'; const r = await api('/api/test/elevenlabs', {}); $('voice-result').textContent = r.detail; if (r.audio) playB64(r.audio, r.rate); };
-for (const r of document.querySelectorAll('input[name=engine]')) r.onchange = () => pickEngine(r.value);
-for (const b of document.querySelectorAll('#modes button')) b.onclick = () => setMode(b.dataset.mode);
-async function showSettings(on){
-  $('settings').hidden = !on; $('chat').hidden = on;
-  if (on && !S.demo) { const r = await api('/api/setup'); S.keys = r.keys; S.config = r.config; S.voiceId = r.voice_id; renderKeys(); paintSettings(); loadVoices(); }
-  if (on && S.demo) { renderKeys(); paintSettings(); }
-}
-$('gear').onclick = () => showSettings($('settings').hidden);
-$('back').onclick = () => showSettings(false);
 
 /* ---------------- gateway events ---------------- */
 function onEvent(e){
   switch (e.t) {
-    case 'hello': S.config = e.config; S.settings = e.settings; paintSettings(); break;
+    case 'hello': S.config = e.config; S.settings = e.settings; S.echo = e.echo; paintSettings(); break;
     case 'engine': S.inputRate = e.input_rate; S.settings.engine = e.name; paintSettings();
       if (S.micOn) { micStop(); S.micOn = true; micStart().catch(err => notice('Microphone: ' + err.message)); } break;
-    case 'settings': S.settings = {engine:e.engine, voice_mode:e.voice_mode}; paintSettings(); break;
+    case 'settings': S.settings = {engine:e.engine, voice_mode:e.voice_mode, echo:e.echo, local:e.local}; S.echo = e.echo_status; paintSettings(); break;
     case 'status': status(e); break;
     case 'msg': msg(e); break;
     case 'delta': delta(e); break;
@@ -267,7 +210,7 @@ const Demo = {
   reply(text){ const id = 'd' + (++this.n); this.emit({t:'msg', id, from:'quartermaster', text:''});
     text.split(/(?<=[.!?])\s+/).forEach((s, i) => setTimeout(() => { onEvent({t:'delta', id, text:(i ? ' ' : '') + s}); say(s); }, 300 * (i + 1))); },
   on(m){
-    if (m.t === 'hello') { this.emit({t:'hello', config:{stt:'browser', tts:'browser', engines:{deepgram:{available:true}, 'gpt-live':{available:false, why:'needs the gateway'}}}, settings:{engine:'deepgram', voice_mode:'brief'}}); this.emit({t:'status', ...this.st}); this.later(); }
+    if (m.t === 'hello') { this.emit({t:'hello', config:{stt:'browser', tts:'browser', engines:{deepgram:{available:true}, local:{available:false, why:'needs the gateway'}, 'gpt-live':{available:false, why:'needs the gateway'}}}, settings:{engine:'deepgram', voice_mode:'brief'}}); this.emit({t:'status', ...this.st}); this.later(); }
     if (m.t === 'text' || m.t === 'transcript') {
       this.emit({t:'msg', id:'u' + (++this.n), from:'you', text:m.text, via:m.t === 'transcript' ? 'voice' : 'text'});
       if (/status|how|going|ready/i.test(m.text)) this.reply('Aye, captain. Two jobs at work, one pull request ready for review, nothing awaiting your word.');
@@ -288,5 +231,6 @@ const Demo = {
 function startDemo(){ S.demo = true; S.ws = null; conn('demo', 'Demo');
   notice('Demo: no gateway connected, so replies are scripted. Run python3 -m jacksparrow to talk to your first mate.'); send({t:'hello'}); }
 
+window.JSApp = {S, $, api, send, notice, playB64, outCtx, token, pickEngine, paintSettings, setMode};
 paint(); connect();
 }
