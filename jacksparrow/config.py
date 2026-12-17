@@ -11,12 +11,20 @@ Secrets come from the environment, or from the firstmate home's gitignored
   config/jacksparrow-tts-model       JACKSPARROW_TTS_MODEL       default eleven_flash_v2_5
   config/jacksparrow-voice-id        ELEVENLABS_VOICE_ID         required for spoken replies
   config/jacksparrow-voice-mode      JACKSPARROW_VOICE_MODE      full | brief | text, default brief
+  config/jacksparrow-engine          JACKSPARROW_ENGINE          deepgram | gpt-live, default deepgram
+  config/jacksparrow-live-model      JACKSPARROW_LIVE_MODEL      default gpt-live-1.1
+  config/jacksparrow-live-voice      JACKSPARROW_LIVE_VOICE      default marin
+  config/jacksparrow-live-idle       JACKSPARROW_LIVE_IDLE       seconds before an idle GPT-Live session closes, default 180
+
+The engine and voice mode chosen in the app's settings are saved under
+state/jacksparrow/settings.json and win over these defaults.
 
 Secrets (environment or .env only, never config/):
 
   ANTHROPIC_API_KEY    the front desk model; required for live mode
   DEEPGRAM_API_KEY     speech to text; without it the browser's own recognizer is used
   ELEVENLABS_API_KEY   text to speech; without it the browser's own voice is used
+  OPENAI_API_KEY       only for the GPT-Live engine
 """
 
 import os
@@ -26,6 +34,7 @@ BIN_DIR = os.path.join(REPO_ROOT, "bin")
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 
 VOICE_MODES = ("full", "brief", "text")
+ENGINES = ("deepgram", "gpt-live")
 
 
 def firstmate_home():
@@ -97,6 +106,15 @@ class Settings:
         self.voice_id = _setting(self.home, "jacksparrow-voice-id", "ELEVENLABS_VOICE_ID")
         mode = _setting(self.home, "jacksparrow-voice-mode", "JACKSPARROW_VOICE_MODE", "brief")
         self.voice_mode = mode if mode in VOICE_MODES else "brief"
+        engine = _setting(self.home, "jacksparrow-engine", "JACKSPARROW_ENGINE", "deepgram")
+        self.engine = engine if engine in ENGINES else "deepgram"
+        self.live_model = _setting(self.home, "jacksparrow-live-model",
+                                   "JACKSPARROW_LIVE_MODEL", "gpt-live-1.1")
+        self.live_voice = _setting(self.home, "jacksparrow-live-voice",
+                                   "JACKSPARROW_LIVE_VOICE", "marin")
+        self.live_idle = int(_setting(self.home, "jacksparrow-live-idle",
+                                      "JACKSPARROW_LIVE_IDLE", "180"))
+        self.openai_key = os.environ.get("OPENAI_API_KEY") or None
         self.anthropic_key = os.environ.get("ANTHROPIC_API_KEY") or None
         self.deepgram_key = os.environ.get("DEEPGRAM_API_KEY") or None
         self.elevenlabs_key = os.environ.get("ELEVENLABS_API_KEY") or None
@@ -110,6 +128,20 @@ class Settings:
     def server_tts(self):
         """True when replies are spoken by ElevenLabs on the gateway."""
         return bool(self.elevenlabs_key and self.voice_id) and not self.mock
+
+    def engines(self):
+        """Which engines can run here, and why not when one cannot."""
+        live_ok = bool(self.openai_key) and not self.mock
+        if self.mock:
+            live_why = "not available in mock mode"
+        elif not self.openai_key:
+            live_why = "needs OPENAI_API_KEY"
+        else:
+            live_why = None
+        return {
+            "deepgram": {"available": True, "why": None},
+            "gpt-live": {"available": live_ok, "why": live_why},
+        }
 
     def problems(self):
         """Reasons live mode cannot start; empty when it can."""
@@ -129,4 +161,6 @@ class Settings:
             "stt": "flux:" + self.stt_model if self.server_stt else "browser",
             "tts": "elevenlabs:" + self.tts_model if self.server_tts else "browser",
             "voice_mode": self.voice_mode,
+            "engine": self.engine,
+            "engines": self.engines(),
         }
