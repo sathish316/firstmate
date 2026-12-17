@@ -772,6 +772,10 @@
     {
       "path": "jacksparrow/requirements.txt",
       "audience": "operator-example"
+    },
+    {
+      "path": "jacksparrow/requirements-echo.txt",
+      "audience": "operator-example"
     }
   ]
 }
