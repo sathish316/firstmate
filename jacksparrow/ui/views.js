@@ -3,7 +3,7 @@
    The Voice tab is the deck in app.js; views can be switched off in Settings. */
 {
 const A = window.JSApp, $ = A.$, S = A.S;
-const ORDER = ['crew', 'log', 'decisions', 'prs', 'workers', 'projects', 'usage'];
+const ORDER = ['crew', 'log', 'decisions', 'prs', 'workers', 'projects', 'specs', 'usage'];
 const V = {registry:{}, active:'voice', data:null, timer:null, loading:false};
 
 const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); Object.assign(n, props); n.append(...kids.filter(k => k != null && k !== false)); return n; };
@@ -31,6 +31,7 @@ function tabs(){
 
 function show(name){
   if (name !== 'voice' && (!V.registry[name] || !enabled(name))) return;
+  if (name !== V.active) V.drawn = null;
   V.active = name; tabs();
   const voice = name === 'voice';
   document.body.classList.toggle('viewing', !voice);
@@ -44,7 +45,10 @@ async function refresh(){
   if (S.demo) { V.data = {error:'The views need the gateway; start python3 -m jacksparrow.'}; return draw(); }
   V.loading = true;
   try { V.data = await A.api('/api/activity'); } catch (err) { V.data = {error:String(err)}; }
-  V.loading = false; draw();
+  V.loading = false;
+  // A view marked quiet (a document reader) is not redrawn by the poll.
+  const spec = V.registry[V.active];
+  if (!(spec && spec.quiet && V.drawn === V.active)) draw();
 }
 
 function draw(){
@@ -60,6 +64,7 @@ function draw(){
   else if (V.data.error) wrap.append(el('p', {className:'empty-view', textContent:V.data.error}));
   else spec.render(wrap, V.data);
   host.append(wrap); host.scrollTop = keep;
+  V.drawn = V.data && !V.data.error ? V.active : null;
 }
 
 window.JSViews = {
