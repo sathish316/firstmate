@@ -188,6 +188,22 @@ function renderEcho(){
 }
 $('echo-on').onchange = () => { S.settings.echo = $('echo-on').checked; A.send({t:'settings', echo:S.settings.echo}); renderEcho(); };
 
+/* ---------- desktop window mode (only inside the Electron app) ---------- */
+const WINDOW_MODES = [
+  ['desktop', 'Desktop', 'A full-size window that fills the screen.'],
+  ['mobile', 'Mobile-like', 'A phone-shaped 440 \u00d7 760 window, the same size Instinctual opens at.'],
+];
+async function renderWindow(){
+  const d = window.jacksparrowDesktop; if (!d) return;
+  $('window-section').hidden = false;
+  const cur = (await d.getWindowMode()).mode, body = $('window-body'); body.textContent = '';
+  for (const [id, title, blurb] of WINDOW_MODES) {
+    const input = el('input', {type:'radio', name:'window-mode', value:id, checked:id === cur});
+    input.onchange = async () => { await d.setWindowMode(id); renderWindow(); };
+    body.append(el('label', {className:'opt' + (id === cur ? ' on' : '')}, input, el('span', {}, el('b', {textContent:title}), el('small', {textContent:blurb}))));
+  }
+}
+
 /* ---------- page ---------- */
 function render(){
   for (const b of document.querySelectorAll('.tabs button')) b.setAttribute('aria-selected', b.dataset.tab === tab), b.setAttribute('aria-pressed', b.dataset.tab === tab);
@@ -195,6 +211,7 @@ function render(){
   ({deepgram:cloudTab, local:localTab, 'gpt-live':duplexTab})[tab](body);
   for (const b of document.querySelectorAll('#modes button')) b.setAttribute('aria-pressed', b.dataset.mode === S.settings.voice_mode);
   renderEcho();
+  renderWindow();
 }
 async function refreshSetup(){
   if (S.demo) return render();
