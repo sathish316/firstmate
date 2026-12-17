@@ -94,6 +94,13 @@ class Admin:
         app.router.add_post("/api/voice", self.save_voice)
         app.router.add_post("/api/echo/enroll", self.enroll)
         app.router.add_post("/api/echo/forget", self.forget_voice)
+        app.router.add_get("/api/local", self.local_view)
+        app.router.add_post("/api/local/refresh", self.local_refresh)
+        app.router.add_post("/api/local/download", self.local_download)
+        app.router.add_post("/api/local/delete", self.local_delete)
+        app.router.add_post("/api/local/install", self.local_install)
+        app.router.add_post("/api/local/test-voice", self.local_test_voice)
+        app.router.add_post("/api/local/test-hearing", self.local_test_hearing)
 
     def _guard(self, request):
         if not self.gateway.authorized(request):
@@ -101,7 +108,7 @@ class Admin:
 
     async def setup(self, request):
         self._guard(request)
-        return web.json_response({"config": self.settings.describe(), "keys": key_status(),
+        return web.json_response({"config": self.gateway.describe(), "keys": key_status(),
                                   "echo": self.gateway.echo_status(),
                                   "voice_id": self.settings.voice_id,
                                   "live_voice": self.settings.live_voice})
@@ -118,7 +125,7 @@ class Admin:
             return web.json_response({"error": "that does not look like an API key"}, status=400)
         write_env(self.settings.home, names[provider], value)
         await self.gateway.reload()
-        return web.json_response({"keys": key_status(), "config": self.settings.describe()})
+        return web.json_response({"keys": key_status(), "config": self.gateway.describe()})
 
     async def save_voice(self, request):
         self._guard(request)
@@ -129,7 +136,7 @@ class Admin:
         write_config(self.settings.home, "jacksparrow-voice-id", voice)
         await self.gateway.reload()
         return web.json_response({"voice_id": self.settings.voice_id,
-                                  "config": self.settings.describe()})
+                                  "config": self.gateway.describe()})
 
     async def voices(self, request):
         self._guard(request)
@@ -145,6 +152,121 @@ class Admin:
         voices = [{"id": v.get("voice_id"), "name": v.get("name"),
                    "category": v.get("category")} for v in data.get("voices", [])]
         return web.json_response({"voices": voices})
+
+    # -------------------------------------------------- local mode
+
+    async def _local_payload(self):
+        view = self.gateway.catalog.view()
+        view["prefs"] = self.gateway.prefs.get("local")
+        view["install"] = self.gateway.install_job
+        view["engines"] = self.gateway.engines()
+        view["voices"] = []
+        local = self.gateway.local_config()
+        if local.get("kokoro_path") and view["packages"]["kokoro"]["installed"]:
+            from .local import LocalTTS
+            try:
+                tts = LocalTTS(local["kokoro_path"], local["voices_path"], local["voice"])
+                view["voices"] = await asyncio.to_thread(tts.voices)
+            except Exception as exc:  # noqa: BLE001 - shown on the page
+                view["voices_error"] = str(exc)[:200]
+        return view
+
+    async def local_view(self, request):
+        self._guard(request)
+        return web.json_response(await self._local_payload())
+
+    async def local_refresh(self, request):
+        self._guard(request)
+        try:
+            await self.gateway.catalog.refresh()
+        except Exception as exc:  # noqa: BLE001 - the built-in catalog stays usable
+            return web.json_response({"error": "catalog refresh failed: {}".format(exc)}, status=400)
+        return web.json_response(await self._local_payload())
+
+    async def local_download(self, request):
+        self._guard(request)
+        data = await request.json()
+        kind, name = data.get("kind"), data.get("name")
+        catalog = self.gateway.catalog.load()
+        if kind not in ("whisper", "kokoro") or name not in catalog.get(kind, {}):
+            return web.json_response({"error": "unknown model"}, status=400)
+        self.gateway.catalog.start_download(kind, name)
+        return web.json_response(await self._local_payload())
+
+    async def local_delete(self, request):
+        self._guard(request)
+        data = await request.json()
+        kind, name = data.get("kind"), data.get("name")
+        if kind not in ("whisper", "kokoro") or name not in self.gateway.catalog.load().get(kind, {}):
+            return web.json_response({"error": "unknown model"}, status=400)
+        self.gateway.catalog.delete(kind, name)
+        return web.json_response(await self._local_payload())
+
+    async def local_install(self, request):
+        """Install or upgrade faster-whisper and kokoro-onnx into this Python."""
+        self._guard(request)
+        job = self.gateway.install_job
+        if job.get("state") == "running":
+            return web.json_response(await self._local_payload())
+        self.gateway.install_job = {"state": "running", "log": ""}
+        asyncio.ensure_future(self._install())
+        return web.json_response(await self._local_payload())
+
+    async def _install(self):
+        import sys
+        from .config import REPO_ROOT
+        job = self.gateway.install_job
+        req = os.path.join(REPO_ROOT, "jacksparrow", "requirements-local.txt")
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "pip", "install", "--upgrade", "-r", req,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        out, _ = await proc.communicate()
+        job["log"] = out.decode("utf-8", "replace")[-2000:]
+        job["state"] = "done" if proc.returncode == 0 else "failed"
+        if proc.returncode == 0:
+            job["note"] = "Installed. Restart the gateway if this was the first install."
+
+    async def local_test_voice(self, request):
+        self._guard(request)
+        local = self.gateway.local_config()
+        if not local.get("kokoro_path"):
+            return web.json_response({"ok": False, "detail": "download the chosen Kokoro model first"})
+        from .local import LocalTTS
+        started = time.monotonic()
+        try:
+            tts = LocalTTS(local["kokoro_path"], local["voices_path"], local["voice"],
+                           speed=float(local.get("speed", 1.0)),
+                           lang="en-gb" if local["voice"].startswith("b") else "en-us")
+            pcm = b""
+            async for chunk in tts.stream("Aye, captain. The quartermaster's voice is ready."):
+                pcm += chunk
+        except Exception as exc:  # noqa: BLE001 - shown on the page
+            return web.json_response({"ok": False, "detail": str(exc)[:300]})
+        return web.json_response({"ok": True, "ms": int((time.monotonic() - started) * 1000),
+                                  "detail": "Kokoro {} spoke {:.1f} seconds.".format(
+                                      local["voice"], len(pcm) / 2 / TTS_RATE),
+                                  "audio": base64.b64encode(pcm).decode("ascii"), "rate": TTS_RATE})
+
+    async def local_test_hearing(self, request):
+        """Transcribe a few seconds of 16 kHz PCM recorded on the Settings page."""
+        self._guard(request)
+        local = self.gateway.local_config()
+        if not local.get("whisper_path"):
+            return web.json_response({"ok": False, "detail": "download the chosen Whisper model first"})
+        from .local import LocalSTT
+        body = await request.read()
+        import array as _array
+        audio = _array.array("h")
+        audio.frombytes(body[:len(body) - len(body) % 2])
+        started = time.monotonic()
+        try:
+            stt = LocalSTT(local["whisper_path"], local.get("language"), None)
+            text = await asyncio.to_thread(stt._transcribe, audio)
+        except Exception as exc:  # noqa: BLE001 - shown on the page
+            return web.json_response({"ok": False, "detail": str(exc)[:300]})
+        return web.json_response({"ok": True, "ms": int((time.monotonic() - started) * 1000),
+                                  "detail": "Whisper {} heard: \u201c{}\u201d".format(
+                                      local["whisper"], text or "(nothing)")})
 
     # -------------------------------------------------- voice match enrollment
 

@@ -72,7 +72,11 @@ class CascadeEngine(Engine):
         if kind == "StartOfTurn":
             # With echo avoidance on, the app's own voice leaking back is not
             # a barge-in; the turn is watched until it proves to be the captain.
-            self._echo_turn = self.session.playing and self.is_echo(text)
+            # Local Whisper turns start with no words yet; while the app is
+            # talking, such a turn is held until its transcript shows whose it is.
+            tentative = (not text and self.session.playing
+                         and self.session.gateway.prefs.get("echo"))
+            self._echo_turn = self.session.playing and (tentative or self.is_echo(text))
             self.user_speaking = not self._echo_turn
             if not self._echo_turn:
                 await self.emit("turn", open=True)
@@ -87,7 +91,7 @@ class CascadeEngine(Engine):
             if text and not self._echo_turn:
                 await self.emit("caption", text=text, final=False)
         elif kind == "EndOfTurn":
-            echo = self._echo_turn or self.is_echo(text)
+            echo = self.is_echo(text) if text else self._echo_turn
             self._echo_turn = False
             self.user_speaking = False
             await self.emit("turn", open=False)

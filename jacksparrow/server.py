@@ -34,6 +34,8 @@ from .config import ENGINES, UI_DIR, VOICE_MODES, Settings
 from .echo import PROFILE_NAME, EchoFilter, eagle_gate, eagle_status
 from .frontdesk import FrontDesk, MockFrontDesk, ToolBox
 from .gptlive import GptLiveEngine
+from .local import LocalEngine
+from .local_catalog import Catalog, packages
 from .policy import Confirmations, order_announcements
 
 
@@ -105,6 +107,8 @@ class Gateway:
         self.active = None
         self.http = None
         self.prefs_path = os.path.join(self.bridge.own_state, "settings.json")
+        self.catalog = Catalog(self.bridge.own_state)
+        self.install_job = {}
         self.prefs = self._load_prefs()
         self.last_status = None
         self._bind = (settings.host, settings.port)
@@ -127,11 +131,11 @@ class Gateway:
         self.settings = Settings(home=self.settings.home, mock=self.settings.mock)
         self.settings.host, self.settings.port = self._bind
         self.brain = self._make_brain()
-        if not self.settings.engines()[self.prefs["engine"]]["available"]:
+        if not self.engines()[self.prefs["engine"]]["available"]:
             self.prefs["engine"] = "deepgram"
             self._save_prefs()
         for session in list(self.sessions):
-            await session.send_event("hello", config=self.settings.describe(),
+            await session.send_event("hello", config=self.describe(),
                                      settings=self.prefs, echo=self.echo_status(),
                                      projects=self.bridge.projects())
             await session.use_engine(self.prefs["engine"])
@@ -140,7 +144,7 @@ class Gateway:
 
     def _load_prefs(self):
         prefs = {"engine": self.settings.engine, "voice_mode": self.settings.voice_mode,
-                 "echo": False}
+                 "echo": False, "local": dict(LOCAL_DEFAULTS)}
         try:
             with open(self.prefs_path, encoding="utf-8") as handle:
                 saved = json.load(handle)
@@ -152,15 +156,45 @@ class Gateway:
             prefs["voice_mode"] = saved["voice_mode"]
         if isinstance(saved.get("echo"), bool):
             prefs["echo"] = saved["echo"]
-        if not self.settings.engines()[prefs["engine"]]["available"]:
+        prefs["local"].update(_clean_local(saved.get("local")))
+        self.prefs = prefs
+        if not self.engines()[prefs["engine"]]["available"]:
             prefs["engine"] = "deepgram"
         return prefs
+
+    def local_config(self):
+        """Resolved local-mode choices, with paths only for installed models."""
+        local = dict(self.prefs.get("local") or LOCAL_DEFAULTS)
+        installed = self.catalog.installed()
+        if local["whisper"] in installed["whisper"]:
+            local["whisper_path"] = self.catalog.whisper_dir(local["whisper"])
+        if local["kokoro"] in installed["kokoro"]:
+            local["kokoro_path"] = self.catalog.kokoro_path(local["kokoro"])
+            local["voices_path"] = self.catalog.voices_path(local["kokoro"])
+        return local
+
+    def engines(self):
+        """Engine availability, including whether local models are ready."""
+        out = self.settings.engines()
+        if self.settings.mock:
+            out["local"] = {"available": False, "why": "not available in mock mode"}
+            return out
+        pk = packages()
+        local = self.local_config()
+        if not pk["whisper"]["installed"]:
+            out["local"] = {"available": False, "why": "install the local engines in Settings"}
+        elif "whisper_path" not in local:
+            out["local"] = {"available": False, "why": "download a Whisper model in Settings"}
+        return out
 
     def _save_prefs(self):
         tmp = self.prefs_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as handle:
             json.dump(self.prefs, handle)
         os.replace(tmp, self.prefs_path)
+
+    def describe(self):
+        return dict(self.settings.describe(), engines=self.engines())
 
     def echo_status(self):
         """Echo avoidance as the app shows it; voice match only matters when on."""
@@ -169,6 +203,9 @@ class Gateway:
 
     def make_engine(self, name, session):
         mode = self.prefs["voice_mode"]
+        if name == "local":
+            return LocalEngine(session, self.brain, mode, self.settings, self.http,
+                               self.local_config())
         if name == "gpt-live":
             return GptLiveEngine(session, self.brain, mode, self.settings, self.http)
         return CascadeEngine(session, self.brain, mode, self.settings, self.http)
@@ -177,6 +214,7 @@ class Gateway:
 
     async def on_startup(self, app):
         self.http = ClientSession()
+        self.catalog.http = self.http
         await asyncio.to_thread(self.bridge.start_cursors)
         app["poller"] = asyncio.ensure_future(self._poll())
 
@@ -238,7 +276,7 @@ class Gateway:
         if kind in ("text", "transcript", "mic", "decide"):
             self.active = session
         if kind == "hello":
-            await session.send_event("hello", config=self.settings.describe(),
+            await session.send_event("hello", config=self.describe(),
                                      settings=self.prefs, echo=self.echo_status(),
                                      projects=self.bridge.projects())
             await session.use_engine(self.prefs["engine"])
@@ -262,6 +300,10 @@ class Gateway:
     async def _settings(self, session, data):
         engine = data.get("engine")
         mode = data.get("voice_mode")
+        restart = False
+        if isinstance(data.get("local"), dict):
+            self.prefs["local"].update(_clean_local(data["local"]))
+            restart = self.prefs["engine"] == "local"
         if isinstance(data.get("echo"), bool):
             self.prefs["echo"] = data["echo"]
             for other in self.sessions:
@@ -272,14 +314,16 @@ class Gateway:
                 if other.engine:
                     other.engine.set_voice_mode(mode)
         if engine in ENGINES and engine != self.prefs["engine"]:
-            available = self.settings.engines()[engine]
+            available = self.engines()[engine]
             if not available["available"]:
                 await session.send_event("notice", text="{} is unavailable: {}.".format(
                     engine, available["why"]))
             else:
                 self.prefs["engine"] = engine
-                for other in self.sessions:
-                    await other.use_engine(engine)
+                restart = True
+        if restart:
+            for other in self.sessions:
+                await other.use_engine(self.prefs["engine"])
         self._save_prefs()
         for other in self.sessions:
             await other.send_event("settings", echo_status=self.echo_status(), **self.prefs)
@@ -336,6 +380,30 @@ class Gateway:
             self.last_status = status
             for session in self.sessions:
                 await session.send_event("status", **status)
+
+
+LOCAL_DEFAULTS = {"whisper": "small.en", "kokoro": "kokoro-v1.0.int8", "voice": "bm_george",
+                  "speed": 1.0, "language": "en", "end_silence_ms": 800}
+
+
+def _clean_local(data):
+    """Keep only known local-mode settings, with sane types and ranges."""
+    out = {}
+    if not isinstance(data, dict):
+        return out
+    for key in ("whisper", "kokoro", "voice", "language"):
+        value = data.get(key)
+        if isinstance(value, str) and 0 < len(value) <= 64 and value.replace("-", "").replace(
+                ".", "").replace("_", "").isalnum():
+            out[key] = value
+    try:
+        if "speed" in data:
+            out["speed"] = min(2.0, max(0.5, float(data["speed"])))
+        if "end_silence_ms" in data:
+            out["end_silence_ms"] = min(3000, max(300, int(data["end_silence_ms"])))
+    except (TypeError, ValueError):
+        pass
+    return out
 
 
 async def _show_quietly(session, item):

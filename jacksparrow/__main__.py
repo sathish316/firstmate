@@ -49,7 +49,7 @@ def main(argv=None):
     print("Jacksparrow is listening at " + url, flush=True)
     print("  firstmate home: {}".format(settings.home), flush=True)
     print("  engines: {}".format(", ".join(
-        name for name, e in settings.engines().items() if e["available"])), flush=True)
+        name for name, e in gateway.engines().items() if e["available"])), flush=True)
     web.run_app(app, host=settings.host, port=settings.port, print=None)
     return 0
 

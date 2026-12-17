@@ -35,7 +35,7 @@ BIN_DIR = os.path.join(REPO_ROOT, "bin")
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 
 VOICE_MODES = ("full", "brief", "text")
-ENGINES = ("deepgram", "gpt-live")
+ENGINES = ("deepgram", "local", "gpt-live")
 
 
 def firstmate_home():
@@ -142,6 +142,7 @@ class Settings:
             live_why = None
         return {
             "deepgram": {"available": True, "why": None},
+            "local": {"available": True, "why": None},   # refined by the gateway
             "gpt-live": {"available": live_ok, "why": live_why},
         }
 
