@@ -241,6 +241,32 @@ assert events == [('StartOfTurn', ''), ('EndOfTurn', 'fix the login test')], eve
   pass "local mode turns speech then silence into one transcribed turn"
 }
 
+test_activity_views_read_firstmate() {
+  local home
+  home=$(new_home activity)
+  printf 'kind=ship\npr=https://github.com/x/web/pull/41\n' > "$home/state/web-merge-42.meta"
+  printf 'working: opened the pull request\n' > "$home/state/web-merge-42.status"
+  py "$home" <<'PY' || fail "the activity views did not read firstmate's records or the sample fleet"
+import os
+from jacksparrow.activity import Activity, sample
+from jacksparrow.bridge import Bridge
+from jacksparrow.server import VIEW_DEFAULTS, _apply_view_prefs
+want = {"tasks", "log", "decisions", "prs", "workers", "projects", "usage"}
+s = sample()
+assert want <= set(s) and s["source"] == "sample" and s["decisions"] and s["prs"], s.keys()
+live = Activity(os.environ["FM_HOME"], Bridge(os.environ["FM_HOME"])).live()
+assert want <= set(live) and live["source"] == "live", live.keys()
+ids = {t["id"] for t in live["tasks"]}
+assert "web-merge-42" in ids or any(d["id"] == "web-merge-42" for d in live["decisions"]), live
+assert any(p["url"].endswith("/41") for p in live["prs"]), live["prs"]
+prefs = {"views": dict(VIEW_DEFAULTS), "sample_data": False, "theme": "night"}
+_apply_view_prefs(prefs, {"views": {"usage": False, "bogus": False}, "sample_data": True, "theme": "neon"})
+assert prefs["views"]["usage"] is False and "bogus" not in prefs["views"], prefs
+assert prefs["sample_data"] is True and prefs["theme"] == "night", prefs
+PY
+  pass "activity views read firstmate's records or the sample fleet, and view settings ignore unknowns"
+}
+
 fm_test_run \
   test_outbox_reaches_the_app_once \
   test_work_goes_through_the_inbox \
@@ -248,4 +274,5 @@ fm_test_run \
   test_brief_speech_keeps_the_question \
   test_gateway_mock_round_trip \
   test_echo_filter_and_voice_gate \
-  test_local_turns_are_transcribed
+  test_local_turns_are_transcribed \
+  test_activity_views_read_firstmate

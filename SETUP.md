@@ -226,6 +226,30 @@ tailscale serve --bg 8787
 Then open the `https://…ts.net` address it prints on your phone.
 If you instead bind the gateway to a network address (`--host 0.0.0.0`), it requires a token and prints the full URL with `?token=…` at startup; keep that URL private.
 
+## 6a. Views, themes and sample data
+
+The tab bar under the header switches between **Voice** (the conversation) and seven views of what the first mate and crew are doing:
+
+| Tab | Shows |
+| --- | --- |
+| Crew board | Every task as a card in a column per stage: queued, at work, checking, ready for review, blocked, landed |
+| Ship's log | A searchable timeline of starts, progress, pull requests, landings, blockers and decisions |
+| Decisions | Everything waiting on you, with context, and Approve, Reject or Reply |
+| Pull requests | Open pull requests with checks, review state, size and age |
+| Workers | A read-only live view of a worker's terminal |
+| Projects | Per project: at work, queued, ready for review, needs you, last landed, how it ships |
+| Usage | What the crew's models and the voice providers cost |
+
+On a wide desktop window the conversation stays beside the open view.
+The views read firstmate's own records (the fleet snapshot, status logs and outbox); checks, reviews and usage are not fetched live yet, so those columns say so.
+
+In **Settings**:
+
+- **Colour theme** picks Night sea, Parchment, Kraken deep or Sunset.
+- **Views** switches off any tab you don't want.
+- **Use sample data** fills every view with a made-up fleet, for demos or before your first mate has any work.
+  Answers to sample decisions stay in the app.
+
 ## 6b. Desktop app
 
 `jacksparrow/desktop` is an Electron app that opens with an animated splash, starts the gateway for you, and closes it when you quit.

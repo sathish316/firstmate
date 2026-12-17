@@ -39,6 +39,7 @@ It is not a Claude session, it never edits a project, and it never touches first
 | `jacksparrow/gptlive.py` | Full duplex engine: GPT-Live session, client delegation, idle pause |
 | `jacksparrow/server.py` | HTTP and WebSocket server, sessions, engine switching, polling firstmate |
 | `jacksparrow/admin.py` | Settings-page endpoints: save keys, test-drive models, list and pick voices |
+| `jacksparrow/activity.py` | The activity model for the views, live from firstmate's records or a sample fleet |
 | `jacksparrow/ui/` | The app: `index.html` (layout and theme), `app.js` (deck, voice, demo mode) and `settings.js` (mode tabs, keys, local models, echo avoidance, window mode) |
 | `jacksparrow/desktop/` | Electron shell: splash, starting and stopping the gateway, Desktop and Mobile-like windows |
 | `bin/fm-captain-say.sh` | The first mate's outbound channel: one JSON record per message in `state/captain-outbox/` |
@@ -87,6 +88,13 @@ The captain picks **Speak all**, **Brief** or **Silent** in the app.
 The screen always shows the full text.
 In Brief, a first-mate message longer than about two sentences is spoken as a summary: the first-mate's own `--spoken` line if given, otherwise a short Claude Haiku summary, otherwise a rule-based one that keeps the first sentence, the most significant ones, and always the question being asked.
 Links, code and paths are never read aloud; a pull-request link is spoken as "pull request 42".
+
+## Activity views
+
+`jacksparrow/activity.py` builds one normalized model (tasks, log, decisions, pull requests, workers, projects, usage) from firstmate's read-only surfaces: `bin/fm-fleet-snapshot.sh --json`, each task's status log and the captain outbox.
+`/api/activity` serves it, or a made-up sample fleet when sample data is on; `/api/activity/peek` returns a worker's terminal tail through `bin/fm-peek.sh`.
+In the app, `ui/views.js` owns the tab bar, polling and the shared helpers, and each view is one file under `ui/views/` that registers itself; Settings can switch any view off, and themes are CSS variable sets chosen in Settings.
+Decision taps from the Decisions view take the same path as the deck's decision cards; a sample decision is never sent to the first mate.
 
 ## Echo avoidance
 
