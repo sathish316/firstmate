@@ -259,6 +259,7 @@ class MockFrontDesk:
     STATUS = re.compile(r"\b(status|how('s| is| are)|what('s| is) (happening|going on)|"
                         r"anything ready|progress|update me)\b", re.I)
     YES = re.compile(r"^\s*(yes|yep|yeah|confirm(ed)?|do it|aye)\b", re.I)
+    DECIDE = re.compile(r"\b(approve|reject|decline)\b", re.I)
 
     def __init__(self, toolbox):
         self.toolbox = toolbox
@@ -282,6 +283,22 @@ class MockFrontDesk:
             line = ("Done, that answer is with the first mate." if out.get("passed_to_first_mate")
                     else "I couldn't pass that on: {}.".format(out.get("refused") or out.get("error")))
             return await self._stream(line, on_delta)
+        decide = self.DECIDE.search(text)
+        if decide:
+            decisions = self.toolbox.bridge.status_for_screen()["decisions"]
+            if not decisions:
+                return await self._stream("Nothing is waiting on you, captain.", on_delta)
+            answer = "reject" if decide.group(1).lower() in ("reject", "decline") else "approve"
+            decision = decisions[0]
+            out = self.toolbox.run("answer_decision", {
+                "decision_id": decision["id"], "answer": answer, "confirmed": False}, self.turn)
+            if out.get("needs_screen"):
+                return await self._stream(out["say"], on_delta)
+            if out.get("read_back"):
+                self.pending = (decision["id"], answer)
+                return await self._stream(out["read_back"], on_delta)
+            return await self._stream("I couldn't read that back: {}.".format(
+                out.get("error", "unknown")), on_delta)
         if self.STATUS.search(text):
             s = self.toolbox.run("get_fleet_status", {}, self.turn)
             line = ("Aye, captain: {} in flight, {} waiting on you, {} ready to review."

@@ -231,6 +231,6 @@ const Demo = {
 function startDemo(){ S.demo = true; S.ws = null; conn('demo', 'Demo');
   notice('Demo: no gateway connected, so replies are scripted. Run python3 -m jacksparrow to talk to your first mate.'); send({t:'hello'}); }
 
-window.JSApp = {S, $, api, send, notice, playB64, outCtx, token, pickEngine, paintSettings, setMode};
+window.JSApp = {S, $, api, send, notice, playB64, outCtx, token, pickEngine, paintSettings, setMode, paint, stopAudio};
 paint(); connect();
 }
