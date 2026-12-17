@@ -29,11 +29,8 @@ def main(argv=None):
         import json
         print(json.dumps(dict(settings.describe(), problems=settings.problems()), indent=2))
         return 0
-    problems = settings.problems()
-    if problems:
-        for problem in problems:
-            print("jacksparrow: " + problem, file=sys.stderr)
-        return 2
+    for problem in settings.problems():
+        print("jacksparrow: " + problem, file=sys.stderr)
 
     try:
         from aiohttp import web

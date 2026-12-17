@@ -27,9 +27,10 @@ import struct
 
 from aiohttp import ClientSession, WSMsgType, web
 
+from .admin import Admin
 from .bridge import Bridge, BridgeError
 from .cascade import CascadeEngine
-from .config import ENGINES, UI_DIR, VOICE_MODES
+from .config import ENGINES, UI_DIR, VOICE_MODES, Settings
 from .frontdesk import FrontDesk, MockFrontDesk, ToolBox
 from .gptlive import GptLiveEngine
 from .policy import Confirmations, order_announcements
@@ -68,17 +69,37 @@ class Gateway:
         self.bridge = Bridge(settings.home)
         self.confirmations = Confirmations()
         self.toolbox = ToolBox(self.bridge, self.confirmations)
-        self.brain = (MockFrontDesk(self.toolbox) if settings.mock
-                      else FrontDesk(settings, self.toolbox))
+        self.brain = self._make_brain()
         self.sessions = []
         self.active = None
         self.http = None
         self.prefs_path = os.path.join(self.bridge.own_state, "settings.json")
         self.prefs = self._load_prefs()
         self.last_status = None
+        self._bind = (settings.host, settings.port)
         self.token = os.environ.get("JACKSPARROW_TOKEN") or None
         if not self.token and not _is_loopback(settings.host):
             self.token = secrets.token_urlsafe(16)
+
+    def _make_brain(self):
+        # Without an Anthropic key the scripted brain stands in, so the app can
+        # start with no keys at all and be set up from its Settings page.
+        if self.settings.mock or not self.settings.anthropic_key:
+            return MockFrontDesk(self.toolbox)
+        return FrontDesk(self.settings, self.toolbox)
+
+    async def reload(self):
+        """Re-read keys and config after the Settings page changes them."""
+        self.settings = Settings(home=self.settings.home, mock=self.settings.mock)
+        self.settings.host, self.settings.port = self._bind
+        self.brain = self._make_brain()
+        if not self.settings.engines()[self.prefs["engine"]]["available"]:
+            self.prefs["engine"] = "deepgram"
+            self._save_prefs()
+        for session in list(self.sessions):
+            await session.send_event("hello", config=self.settings.describe(),
+                                     settings=self.prefs, projects=self.bridge.projects())
+            await session.use_engine(self.prefs["engine"])
 
     # -------------------------------------------------- preferences
 
@@ -125,16 +146,22 @@ class Gateway:
 
     # -------------------------------------------------- http
 
-    def _authorized(self, request):
+    def authorized(self, request):
         return not self.token or request.query.get("token") == self.token
 
     async def index(self, request):
-        if not self._authorized(request):
+        if not self.authorized(request):
             return web.Response(status=403, text="Add ?token=... from the gateway's startup line.")
         return web.FileResponse(os.path.join(UI_DIR, "index.html"))
 
+    async def static(self, request):
+        name = request.match_info["name"]
+        if name not in ("app.js",):
+            raise web.HTTPNotFound()
+        return web.FileResponse(os.path.join(UI_DIR, name))
+
     async def websocket(self, request):
-        if not self._authorized(request):
+        if not self.authorized(request):
             return web.Response(status=403)
         ws = web.WebSocketResponse(heartbeat=25, max_msg_size=4 * 1024 * 1024)
         await ws.prepare(request)
@@ -285,6 +312,8 @@ def build_app(settings):
     app["gateway"] = gateway
     app.router.add_get("/", gateway.index)
     app.router.add_get("/ws", gateway.websocket)
+    app.router.add_get("/{name}", gateway.static)
+    Admin(gateway).routes(app)
     app.on_startup.append(gateway.on_startup)
     app.on_cleanup.append(gateway.on_cleanup)
     return app

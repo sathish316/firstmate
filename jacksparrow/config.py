@@ -144,20 +144,21 @@ class Settings:
         }
 
     def problems(self):
-        """Reasons live mode cannot start; empty when it can."""
+        """What is missing for the full experience; the gateway still starts."""
         if self.mock:
             return []
         missing = []
         if not self.anthropic_key:
-            missing.append("ANTHROPIC_API_KEY is not set (add it to {}/.env, "
-                           "or run with --mock)".format(self.home))
+            missing.append("no Anthropic key: replies are scripted until you add one "
+                           "in Settings")
         return missing
 
     def describe(self):
         return {
             "home": self.home,
             "mode": "mock" if self.mock else "live",
-            "frontdesk_model": None if self.mock else self.frontdesk_model,
+            "frontdesk_model": (self.frontdesk_model if self.anthropic_key and not self.mock
+                                else "scripted"),
             "stt": "flux:" + self.stt_model if self.server_stt else "browser",
             "tts": "elevenlabs:" + self.tts_model if self.server_tts else "browser",
             "voice_mode": self.voice_mode,
