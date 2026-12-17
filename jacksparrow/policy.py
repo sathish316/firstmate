@@ -36,7 +36,9 @@ def speakable(text):
     out = _URL.sub("the link on screen", out)
     out = _INLINE_CODE.sub(r"\1", out)
     out = _MD_MARKS.sub(r"\1", out)
-    return _SPACE.sub(" ", out).strip()
+    out = _SPACE.sub(" ", out).strip()
+    # A rewritten link can leave a sentence starting in lower case.
+    return re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), out)
 
 
 # --------------------------------------------------------------- sentences

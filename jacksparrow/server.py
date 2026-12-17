@@ -152,13 +152,15 @@ class Gateway:
     async def index(self, request):
         if not self.authorized(request):
             return web.Response(status=403, text="Add ?token=... from the gateway's startup line.")
-        return web.FileResponse(os.path.join(UI_DIR, "index.html"))
+        return web.FileResponse(os.path.join(UI_DIR, "index.html"),
+                                headers={"Content-Type": "text/html; charset=utf-8"})
 
     async def static(self, request):
         name = request.match_info["name"]
         if name not in ("app.js",):
             raise web.HTTPNotFound()
-        return web.FileResponse(os.path.join(UI_DIR, name))
+        return web.FileResponse(os.path.join(UI_DIR, name),
+                                headers={"Content-Type": "text/javascript; charset=utf-8"})
 
     async def websocket(self, request):
         if not self.authorized(request):
