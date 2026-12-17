@@ -340,6 +340,10 @@ class Gateway:
         self._save_prefs()
         for other in self.sessions:
             await other.send_event("settings", echo_status=self.echo_status(), **self.prefs)
+        if "sample_data" in data:
+            self.last_status = await self._status()
+            for other in self.sessions:
+                await other.send_event("status", **self.last_status)
 
     async def _decide(self, session, data):
         """A tap on a decision card is explicit, so no read-back is needed."""
@@ -362,6 +366,14 @@ class Gateway:
     # -------------------------------------------------- firstmate news
 
     async def _status(self):
+        if self.prefs.get("sample_data"):
+            from .activity import sample
+            fleet = sample()
+            stages = [t["stage"] for t in fleet["tasks"]]
+            return {"working": sum(s in ("working", "checking", "blocked") for s in stages),
+                    "waiting_on_you": len(fleet["decisions"]), "ready_to_review": stages.count("review"),
+                    "decisions": [{"id": d["id"], "title": d["title"]} for d in fleet["decisions"]],
+                    "first_mate_listening": True, "sample": True}
         try:
             status = await asyncio.to_thread(self.bridge.status_for_screen)
         except Exception as exc:  # noqa: BLE001 - the screen says so instead of crashing

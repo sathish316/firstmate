@@ -8,6 +8,11 @@
 <style>
 :root{color-scheme:dark;--sea:#0b1e2d;--deep:#07141f;--hull:#132c40;--line:#24465f;--parch:#f1e4c3;--parch-ink:#3a2a12;--brass:#c9a24a;--brass-hi:#f0d58a;--ink:#eef3f7;--mute:#9fb4c4;--red:#e0594f;--ok:#8fd6a8}
 :root[data-theme=light]{color-scheme:dark}
+:root[data-skin=parchment]{color-scheme:light;--sea:#f1e6c8;--deep:#e6d5a9;--hull:#dcc796;--line:#c4a96e;--parch:#fbf5e3;--parch-ink:#3a2a12;--brass:#8a6420;--brass-hi:#6e4c10;--ink:#2a1f10;--mute:#6b5838;--red:#a8322a;--ok:#2f6b3f}
+:root[data-skin=parchment] h2,:root[data-skin=parchment] .vhead h3,:root[data-skin=parchment] .empty .big,:root[data-skin=parchment] .pcard h4,:root[data-skin=parchment] .brand{color:#5a3d10}
+:root[data-skin=parchment] .term{color:#cfe3d4}
+:root[data-skin=kraken]{--sea:#06201f;--deep:#031615;--hull:#0d3533;--line:#1d4d49;--parch:#dff3ec;--parch-ink:#0f2a26;--brass:#3fb8a1;--brass-hi:#8fe3cf;--ink:#e9f7f3;--mute:#8fb3ab;--red:#ff7a6b;--ok:#9be38a}
+:root[data-skin=sunset]{--sea:#2a1530;--deep:#1d0d22;--hull:#3b2042;--line:#5a3360;--parch:#ffe9d6;--parch-ink:#3d1f14;--brass:#f08a4b;--brass-hi:#ffc48a;--ink:#fbeff2;--mute:#c9a9c4;--red:#ff6b7d;--ok:#9fe0a8}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--sea);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
@@ -163,6 +168,8 @@ pre.log{font-size:12px;max-height:160px;overflow:auto;background:var(--sea);padd
     <button role="tab" data-tab="deepgram">Cloud STT/TTS</button><button role="tab" data-tab="local">Local STT/TTS</button><button role="tab" data-tab="gpt-live">Full duplex</button>
   </div>
   <section id="tab-body" role="tabpanel"></section>
+  <h2>Colour theme</h2>
+  <div class="choice" id="themes-body"></div>
   <h2>Views</h2>
   <p class="note">Switch off any tab you don't want. Sample data fills every view with a made-up fleet, for demos or before your first mate has work.</p>
   <div class="choice" id="views-body"></div>

@@ -188,6 +188,24 @@ function renderEcho(){
 }
 $('echo-on').onchange = () => { S.settings.echo = $('echo-on').checked; A.send({t:'settings', echo:S.settings.echo}); renderEcho(); };
 
+/* ---------- colour themes ---------- */
+const THEMES = [
+  ['night', 'Night sea', 'Deep navy with brass, the default.', ['#0b1e2d', '#c9a24a', '#f1e4c3']],
+  ['parchment', 'Parchment', 'A light chart-table theme for daytime.', ['#f1e6c8', '#8a6420', '#2a1f10']],
+  ['kraken', 'Kraken deep', 'Dark sea-green with phosphor teal.', ['#06201f', '#3fb8a1', '#e9f7f3']],
+  ['sunset', 'Sunset', 'Dusk purple with warm orange.', ['#2a1530', '#f08a4b', '#ffe9d6']],
+];
+function renderThemes(){
+  const body = $('themes-body'); if (!body) return; body.textContent = '';
+  const cur = S.settings.theme || 'night';
+  for (const [id, name, blurb, sw] of THEMES) {
+    const input = el('input', {type:'radio', name:'theme', value:id, checked:id === cur});
+    input.onchange = () => { S.settings.theme = id; A.applyTheme(); A.send({t:'settings', theme:id}); renderThemes(); };
+    const swatch = el('span', {style:'display:flex;gap:3px;margin-top:6px'}, ...sw.map(c => el('i', {style:'width:22px;height:14px;border-radius:3px;border:1px solid rgba(127,127,127,.4);background:' + c})));
+    body.append(el('label', {className:'opt' + (id === cur ? ' on' : '')}, input, el('span', {}, el('b', {textContent:name}), el('small', {textContent:blurb}), swatch)));
+  }
+}
+
 /* ---------- views: which tabs to show, and sample data ---------- */
 function renderViews(){
   const body = $('views-body'); if (!body) return; body.textContent = '';
@@ -227,6 +245,7 @@ function render(){
   ({deepgram:cloudTab, local:localTab, 'gpt-live':duplexTab})[tab](body);
   for (const b of document.querySelectorAll('#modes button')) b.setAttribute('aria-pressed', b.dataset.mode === S.settings.voice_mode);
   renderEcho();
+  renderThemes();
   renderViews();
   renderWindow();
 }

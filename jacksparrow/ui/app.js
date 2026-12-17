@@ -163,6 +163,12 @@ function pickEngine(name){
   if (e && !e.available) { notice(MODE_LABEL[name] + ' mode is not ready: ' + e.why + '.'); return window.JSSettings && JSSettings.open(name); }
   send({t:'settings', engine:name});
 }
+function applyTheme(){
+  const skin = S.settings.theme || 'night';
+  if (skin === 'night') delete document.documentElement.dataset.skin; else document.documentElement.dataset.skin = skin;
+  try { localStorage.setItem('jacksparrow-theme', skin); } catch {}
+}
+try { const t = localStorage.getItem('jacksparrow-theme'); if (t && t !== 'night') document.documentElement.dataset.skin = t; } catch {}
 function paintSettings(){
   for (const name of ['deepgram', 'local', 'gpt-live']) $('eng-' + name).setAttribute('aria-pressed', S.settings.engine === name);
   $('mode').textContent = modeName[S.settings.voice_mode];
@@ -173,10 +179,10 @@ function paintSettings(){
 /* ---------------- gateway events ---------------- */
 function onEvent(e){
   switch (e.t) {
-    case 'hello': S.config = e.config; S.settings = e.settings; S.echo = e.echo; paintSettings(); break;
+    case 'hello': S.config = e.config; S.settings = e.settings; S.echo = e.echo; applyTheme(); paintSettings(); break;
     case 'engine': S.inputRate = e.input_rate; S.settings.engine = e.name; paintSettings();
       if (S.micOn) { micStop(); S.micOn = true; micStart().catch(err => notice('Microphone: ' + err.message)); } break;
-    case 'settings': { const {t, echo_status, ...rest} = e; S.settings = rest; S.echo = echo_status; paintSettings(); break; }
+    case 'settings': { const {t, echo_status, ...rest} = e; S.settings = rest; S.echo = echo_status; applyTheme(); paintSettings(); break; }
     case 'status': status(e); break;
     case 'msg': msg(e); break;
     case 'delta': delta(e); break;
@@ -232,6 +238,6 @@ const Demo = {
 function startDemo(){ S.demo = true; S.ws = null; conn('demo', 'Demo');
   notice('Demo: no gateway connected, so replies are scripted. Run python3 -m jacksparrow to talk to your first mate.'); send({t:'hello'}); }
 
-window.JSApp = {S, $, api, send, notice, playB64, outCtx, token, pickEngine, paintSettings, setMode, paint, stopAudio};
+window.JSApp = {S, $, api, send, notice, playB64, outCtx, token, pickEngine, paintSettings, setMode, paint, stopAudio, applyTheme};
 paint(); connect();
 }
