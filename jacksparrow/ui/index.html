@@ -103,6 +103,7 @@ body.viewing #main{display:none}
 .vcard b{display:block}.vcard small{display:block;color:var(--mute);font-size:13px}
 .vcard a{color:var(--brass-hi);font-size:13px}
 .empty-view{color:var(--mute);padding:20px 0}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute)}.stack td:empty{display:none}}
 @media(max-width:430px){.brand{font-size:21px}.top .seg button{padding:0 7px;font-size:12.5px}.gear{width:40px}}
 .tabs{display:flex;flex-wrap:wrap;border-radius:14px;margin-bottom:14px}.tabs button{flex:1;border-radius:11px}
 .panel{background:var(--deep);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
@@ -176,9 +177,11 @@ pre.log{font-size:12px;max-height:160px;overflow:auto;background:var(--sea);padd
   <div id="window-section" hidden><h2>App window</h2><div class="choice" id="window-body"></div></div>
 </div></main>
 
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <script src="app.js"></script>
 <script src="settings.js"></script>
 <script src="views.js"></script>
 <script src="views/crew.js"></script>
 <script src="views/log.js"></script>
 <script src="views/decisions.js"></script>
+<script src="views/prs.js"></script>
