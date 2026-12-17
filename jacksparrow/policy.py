@@ -152,11 +152,12 @@ VIEW_NAMES = {
     "prs": ("pull requests", "pull request", "prs", "pr list"),
     "workers": ("workers", "worker", "terminals"),
     "projects": ("projects", "project list"),
+    "specs": ("specs", "spec", "artifacts", "documents", "docs"),
     "usage": ("usage", "costs", "spend", "spending"),
 }
 VIEW_TITLES = {"voice": "the conversation", "crew": "the crew board", "log": "the ship's log",
                "decisions": "your decisions", "prs": "the pull requests", "workers": "the workers",
-               "projects": "the projects", "usage": "usage"}
+               "projects": "the projects", "specs": "the specs", "usage": "usage"}
 _NAV = re.compile(r"^\s*(?:please\s+)?(?:show|open|go to|switch to|take me to|bring up)\s+(?:me\s+)?"
                   r"(?:the\s+|my\s+)?(?P<what>[a-z' ]+?)(?:\s+(?:tab|view|page))?[.!?]*\s*$", re.I)
 

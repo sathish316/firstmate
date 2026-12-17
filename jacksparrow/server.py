@@ -412,7 +412,7 @@ class Gateway:
                 await session.send_event("status", **status)
 
 
-VIEWS = ("crew", "log", "decisions", "prs", "workers", "projects", "usage")
+VIEWS = ("crew", "log", "decisions", "prs", "workers", "projects", "specs", "usage")
 VIEW_DEFAULTS = {name: True for name in VIEWS}
 THEMES = ("night", "parchment", "kraken", "sunset")
 

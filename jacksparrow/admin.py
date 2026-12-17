@@ -96,6 +96,8 @@ class Admin:
         app.router.add_post("/api/echo/forget", self.forget_voice)
         app.router.add_get("/api/activity", self.activity)
         app.router.add_get("/api/activity/peek", self.peek)
+        app.router.add_get("/api/artifacts", self.artifacts)
+        app.router.add_get("/api/artifacts/doc", self.artifact_doc)
         app.router.add_get("/api/local", self.local_view)
         app.router.add_post("/api/local/refresh", self.local_refresh)
         app.router.add_post("/api/local/download", self.local_download)
@@ -167,6 +169,31 @@ class Admin:
         except Exception as exc:  # noqa: BLE001 - the views show the reason
             return web.json_response({"error": "Could not read firstmate's records: {}".format(exc)[:400]})
         return web.json_response(data)
+
+    async def artifacts(self, request):
+        self._guard(request)
+        from .artifacts import Artifacts, sample_index
+        if self.gateway.prefs.get("sample_data"):
+            return web.json_response(sample_index())
+        try:
+            data = await asyncio.to_thread(Artifacts(self.settings.home).index)
+        except Exception as exc:  # noqa: BLE001 - shown in the view
+            return web.json_response({"error": "Could not list documents: {}".format(exc)[:300]})
+        return web.json_response(data)
+
+    async def artifact_doc(self, request):
+        """One document's text, for the Specs tab to render (markdown) or frame (HTML)."""
+        self._guard(request)
+        from .artifacts import Artifacts, sample_read
+        doc_id = request.query.get("id", "")
+        try:
+            if self.gateway.prefs.get("sample_data"):
+                item, text = sample_read(doc_id)
+            else:
+                item, text = await asyncio.to_thread(Artifacts(self.settings.home).read, doc_id)
+        except (KeyError, ValueError) as exc:
+            return web.json_response({"error": str(exc).strip("'")}, status=404)
+        return web.json_response({"item": item, "text": text})
 
     async def peek(self, request):
         self._guard(request)
