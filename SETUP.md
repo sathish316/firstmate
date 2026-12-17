@@ -238,10 +238,22 @@ The tab bar under the header switches between **Voice** (the conversation) and s
 | Pull requests | Open pull requests with checks, review state, size and age |
 | Workers | A read-only live view of a worker's terminal |
 | Projects | Per project: at work, queued, ready for review, needs you, last landed, how it ships |
+| Specs | Specs (markdown) and artifacts (HTML) grouped by the skill that produced them |
 | Usage | What the crew's models and the voice providers cost |
 
 On a wide desktop window the conversation stays beside the open view.
 The views read firstmate's own records (the fleet snapshot, status logs and outbox); checks, reviews and usage are not fetched live yet, so those columns say so.
+
+**Getting documents into Specs.** Any of three ways, and they combine:
+
+- A skill announces each document it finishes:
+  `bin/fm-artifact-publish.sh --skill architecture --project api --title "Rate limiting" -- projects/api/docs/architecture/rate-limiting.md`.
+  Markdown files show as specs and HTML files as artifacts; publishing the same file again moves it to the top.
+- A skill that already writes to a known place is mapped once in `config/jacksparrow-artifacts.json`, for example
+  `{"architecture": ["projects/*/docs/architecture/*.md"], "implementation-spec": ["projects/*/specs/*.md"]}`.
+- Investigation reports firstmate keeps (`data/<id>/report.md`) appear under "investigations" automatically.
+
+Only files inside the firstmate home (projects included) are listed, and HTML artifacts open in a sandboxed frame.
 
 In **Settings**:
 

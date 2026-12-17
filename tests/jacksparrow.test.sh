@@ -270,6 +270,40 @@ PY
   pass "activity views read firstmate's records or the sample fleet, and view settings ignore unknowns"
 }
 
+test_specs_are_grouped_by_skill() {
+  local home doc
+  home=$(new_home specs)
+  mkdir -p "$home/projects/api/docs/architecture" "$home/data/web-race"
+  printf '# Caching: architecture\n\nEdge cache.\n' > "$home/projects/api/docs/architecture/caching.md"
+  printf '# Login race\n\nFound it.\n' > "$home/data/web-race/report.md"
+  printf '<!doctype html><title>Contrast check</title><p>ok</p>' > "$home/projects/api/review.html"
+  printf '{"architecture": ["projects/*/docs/architecture/*.md"]}' > "$home/config/jacksparrow-artifacts.json"
+  FM_HOME="$home" "$ROOT/bin/fm-artifact-publish.sh" --skill design-review --project api -- "$home/projects/api/review.html" >/dev/null ||
+    fail "fm-artifact-publish.sh refused a document inside the home"
+  doc=$(mktemp "$TMP_ROOT/outside.XXXXXX")
+  if FM_HOME="$home" "$ROOT/bin/fm-artifact-publish.sh" --skill x -- "$doc" 2>/dev/null; then
+    fail "fm-artifact-publish.sh accepted a file outside the firstmate home"
+  fi
+  py "$home" <<'PY' || fail "specs were not grouped by skill or a document was served wrongly"
+import os
+from jacksparrow.artifacts import Artifacts, sample_index
+a = Artifacts(os.environ["FM_HOME"])
+idx = a.index()
+by = {i["skill"]: i for i in idx["items"]}
+assert set(by) == {"architecture", "investigations", "design-review"}, by
+assert by["architecture"]["title"] == "Caching: architecture" and by["architecture"]["project"] == "api"
+assert by["design-review"]["kind"] == "artifact" and by["investigations"]["kind"] == "report"
+item, text = a.read(by["architecture"]["id"])
+assert text.startswith("# Caching"), text
+try:
+    a.read("not-an-indexed-id"); raise SystemExit("served an unindexed document")
+except KeyError:
+    pass
+assert {s["skill"] for s in sample_index()["skills"]} >= {"architecture", "implementation-spec"}
+PY
+  pass "specs and artifacts are grouped by skill and only indexed documents inside the home are served"
+}
+
 fm_test_run \
   test_outbox_reaches_the_app_once \
   test_work_goes_through_the_inbox \
@@ -278,4 +312,5 @@ fm_test_run \
   test_gateway_mock_round_trip \
   test_echo_filter_and_voice_gate \
   test_local_turns_are_transcribed \
-  test_activity_views_read_firstmate
+  test_activity_views_read_firstmate \
+  test_specs_are_grouped_by_skill
