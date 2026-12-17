@@ -7,7 +7,7 @@ const COLUMNS = [
 ];
 const style = document.createElement('style');
 style.textContent = `
-.board{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(210px,1fr);gap:10px;overflow-x:auto;padding-bottom:8px}
+.board{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;padding-bottom:8px}
 .col{background:var(--deep);border:1px solid var(--line);border-radius:12px;padding:10px;min-height:120px}
 .col h4{margin:0 0 8px;font-size:14px;color:var(--mute);display:flex;justify-content:space-between}
 .col h4 span{color:var(--ink)}
