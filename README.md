@@ -26,6 +26,13 @@
   <img alt="firstmate - talk to one agent, ship with a crew" src="assets/banner.png" width="100%" />
 </p>
 
+> **Jacksparrow: the voice fork of firstmate.**
+> This fork adds Jacksparrow, a pirate-themed voice and text app for talking to your first mate while it works in the background.
+> Speak or type orders, hear replies and alerts read back in full or as brief summaries, and answer decisions with a tap, with no push-to-talk.
+> It has two voice modes, switchable from the app: **TTS/STT mode** (Deepgram Flux speech to text, Claude Haiku, ElevenLabs text to speech) and **full duplex mode** (OpenAI GPT-Live, which listens while it talks, with Claude Haiku running the actions).
+> Start with [SETUP.md](SETUP.md) for every model and API key each mode needs, and [ARCHITECTURE.md](ARCHITECTURE.md) for how it fits around firstmate.
+> Everything below describes firstmate itself, unchanged.
+
 Tell one agent what you want done.
 It runs a crew of agents for you, each in its own clean git worktree, and brings back pull requests ready for your review.
 

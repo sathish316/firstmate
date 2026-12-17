@@ -756,6 +756,22 @@
     {
       "path": ".agents/skills/validation-supervision/SKILL.md",
       "audience": "agent-runtime"
+    },
+    {
+      "path": "ARCHITECTURE.md",
+      "audience": "maintainer-architecture"
+    },
+    {
+      "path": "SETUP.md",
+      "audience": "operator-current"
+    },
+    {
+      "path": ".agents/skills/jacksparrow-voice/SKILL.md",
+      "audience": "agent-runtime"
+    },
+    {
+      "path": "jacksparrow/requirements.txt",
+      "audience": "operator-example"
     }
   ]
 }

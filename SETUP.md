@@ -1,0 +1,209 @@
+# Jacksparrow setup
+
+Jacksparrow is a voice and text app for talking to your first mate while it runs your crew in the background.
+This page gets you from a fresh clone to talking, and lists every model and key each voice mode needs.
+How it works inside is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+There are two voice modes, switchable at any time from the app's top bar:
+
+| | TTS/STT mode | Full duplex mode |
+| --- | --- | --- |
+| Hears you | Deepgram Flux | GPT-Live |
+| Thinks and runs tools | Claude Haiku | Claude Haiku (GPT-Live hands tasks to it) |
+| Speaks | ElevenLabs | GPT-Live |
+| Talking over it | It stops and listens | It listens while it talks |
+| Keys needed | Anthropic, Deepgram, ElevenLabs | OpenAI, Anthropic |
+| Rough cost for one person | cents per hour of actual speech | about $3 per connected hour |
+
+You never hold a button in either mode: one tap on the compass opens the microphone, and the app works out when you have finished speaking.
+
+## 1. Get started
+
+1. **Set up firstmate itself.**
+   You need git, the GitHub CLI signed in (`gh auth login`) and one first-mate agent (Claude Code, Pi, Grok, Cursor, Codex, OpenCode, Oh My Pi or Antigravity).
+   The [README](README.md) covers this.
+2. **Install Python 3.10 or newer and the gateway's two packages:**
+
+   ```sh
+   python3 -m pip install -r jacksparrow/requirements.txt
+   ```
+
+3. **Start the first mate** in the repository folder, as usual:
+
+   ```sh
+   claude        # or: pi, grok --trust, codex, ...
+   ```
+
+4. **Start the gateway** in a second terminal, from the same folder:
+
+   ```sh
+   python3 -m jacksparrow
+   ```
+
+   It prints `Jacksparrow is listening at http://localhost:8787/`.
+   It starts even with no keys; until you add an Anthropic key, replies are scripted.
+5. **Open that address** in Chrome, Edge or Safari, tap ⚙ for Settings, and work through section 2 or 3 below.
+6. **Put on headphones or AirPods**, go back to the deck, and tap the compass.
+   Say "how are things going?" or give an order such as "fix the flaky login test in the web project".
+
+To look around with no keys and no network at all, run `python3 -m jacksparrow --mock`.
+Opening `jacksparrow/ui/index.html` on its own shows a scripted demo.
+
+## 2. TTS/STT mode: every model and key
+
+This is the default mode and the cheapest.
+Add each key on the Settings page (paste, **Save**, then **Test drive**), or put them in the firstmate home's `.env` file yourself (section 4).
+
+### Anthropic: Claude Haiku (required)
+
+- **What it does:** the front desk. It understands what you said, answers status questions from firstmate's records, hands real work to the first mate, and runs the read-back for decisions.
+- **Model:** `claude-haiku-5-5` by default (change with `config/jacksparrow-frontdesk-model`).
+- **Get a key:** sign in at [console.anthropic.com](https://console.anthropic.com/settings/keys), open **API keys**, choose **Create key**, and add a payment method or credits under **Billing**.
+- **Setting:** `ANTHROPIC_API_KEY`.
+- **Test drive:** asks Haiku to reply "Aye, ready." and shows the round trip.
+
+### Deepgram: Flux speech to text (recommended)
+
+- **What it does:** transcribes your speech as you talk and decides when your turn has ended, which is what replaces a push-to-talk button.
+  When you start speaking while the app is talking, Flux's start-of-turn signal stops playback.
+- **Model:** `flux-general-en` for English.
+  If you mix languages (Hindi and English, for example), set `config/jacksparrow-stt-model` to `flux-general-multi` and check that your languages are covered in Deepgram's docs.
+- **Get a key:** sign up at [console.deepgram.com](https://console.deepgram.com/), open **API Keys**, and create one with member permissions.
+  New accounts include free credit.
+- **Setting:** `DEEPGRAM_API_KEY`.
+- **Without it:** the browser's own speech recognizer is used (best in Chrome and Edge).
+  It is less accurate, and it cannot hear you while the app is speaking unless you wear headphones.
+- **Test drive:** opens a Flux streaming connection and closes it.
+
+### ElevenLabs: the quartermaster's voice (recommended)
+
+- **What it does:** speaks every reply, sentence by sentence, so audio starts before the reply is finished.
+- **Model:** `eleven_flash_v2_5` by default, chosen for low latency.
+  `eleven_v4_turbo` is equally quick and more expressive (set `config/jacksparrow-tts-model`).
+- **Get a key:** sign up at [elevenlabs.io](https://elevenlabs.io/app/settings/api-keys), open **Settings → API keys**, and create a key with text-to-speech access.
+- **Pick a voice:** after saving the key, the Settings page lists your voices under **Quartermaster's voice**; choose one, tap **Use voice**, then **Play sample**.
+  For an original pirate voice, create one in ElevenLabs **Voice Design** from a description (for example: "a weathered old quartermaster, deep gravelly voice, warm West Country burr, unhurried and dry-humoured"), save it, and pick it here.
+  Don't clone or imitate a real actor's voice: ElevenLabs' terms forbid impersonation and it blocks well-known voices.
+- **Settings:** `ELEVENLABS_API_KEY`, and the voice in `config/jacksparrow-voice-id` (or `ELEVENLABS_VOICE_ID`).
+- **Without it:** the browser's own voice speaks.
+- **Test drive:** speaks one line in your chosen voice.
+
+### Check it end to end
+
+1. On Settings, all three test drives show ✓.
+2. Under **Voice engine**, TTS/STT mode shows ✓ Anthropic ✓ Deepgram ✓ ElevenLabs.
+3. On the deck, tap the compass and ask "what's waiting on me?".
+   You should hear an answer within about two seconds, and see it in the thread.
+
+## 3. Full duplex mode: every model and key
+
+In this mode one voice model listens while it talks, so you can interrupt it, and it can keep talking while work happens.
+Claude Haiku still does every action, so the same safety rules apply in both modes.
+
+### OpenAI: GPT-Live 1.1 (required)
+
+- **What it does:** the voice. It hears you, speaks, handles interruptions, and hands anything that needs doing to Jacksparrow, which passes it to Claude Haiku and gives GPT-Live the answer to say.
+- **Model:** `gpt-live-1.1` (set `config/jacksparrow-live-model`).
+- **Voice:** `marin` by default (set `config/jacksparrow-live-voice` to another GPT-Live voice name).
+- **Get a key:** sign in at [platform.openai.com](https://platform.openai.com/api-keys), open **API keys**, create a secret key, and make sure the project has billing set up and access to GPT-Live.
+- **Setting:** `OPENAI_API_KEY`.
+- **Cost:** OpenAI bills about $0.05 per connected minute, silence included.
+  To keep that down, Jacksparrow closes the session after 180 quiet seconds and reopens it when you next speak (set `config/jacksparrow-live-idle`).
+- **Test drive:** starts a GPT-Live session and closes it.
+
+### Anthropic: Claude Haiku (required)
+
+The same key and model as TTS/STT mode (section 2).
+Without it, full duplex still talks, but actions run on the scripted stand-in.
+
+### Deepgram and ElevenLabs
+
+Not used in full duplex mode.
+
+### Check it end to end
+
+1. On Settings, the OpenAI and Anthropic test drives show ✓, and full duplex mode shows ✓ OpenAI ✓ Anthropic.
+2. Tap **Duplex** in the top bar, then the compass, and talk.
+   The first words may take a second while the session connects.
+
+## 4. Configuration reference
+
+Keys live in the firstmate home's `.env` file, which git ignores.
+The Settings page writes it for you with owner-only permissions and never shows a saved key again in full.
+
+```sh
+# <firstmate home>/.env
+ANTHROPIC_API_KEY=...
+DEEPGRAM_API_KEY=...
+ELEVENLABS_API_KEY=...
+OPENAI_API_KEY=...
+```
+
+Other choices are one-line files in the home's `config/` folder (also ignored by git); each has an environment variable that overrides it.
+`python3 -m jacksparrow --check` prints what the gateway resolved.
+
+| File in `config/` | Environment | Default | Meaning |
+| --- | --- | --- | --- |
+| `jacksparrow-engine` | `JACKSPARROW_ENGINE` | `deepgram` | Starting engine: `deepgram` (TTS/STT) or `gpt-live` (full duplex) |
+| `jacksparrow-voice-mode` | `JACKSPARROW_VOICE_MODE` | `brief` | Spoken replies: `full`, `brief` or `text` (silent) |
+| `jacksparrow-frontdesk-model` | `JACKSPARROW_FRONTDESK_MODEL` | `claude-haiku-5-5` | Claude model for the front desk |
+| `jacksparrow-stt-model` | `JACKSPARROW_STT_MODEL` | `flux-general-en` | Deepgram Flux model |
+| `jacksparrow-tts-model` | `JACKSPARROW_TTS_MODEL` | `eleven_flash_v2_5` | ElevenLabs model |
+| `jacksparrow-voice-id` | `ELEVENLABS_VOICE_ID` | none | ElevenLabs voice |
+| `jacksparrow-live-model` | `JACKSPARROW_LIVE_MODEL` | `gpt-live-1.1` | GPT-Live model |
+| `jacksparrow-live-voice` | `JACKSPARROW_LIVE_VOICE` | `marin` | GPT-Live voice |
+| `jacksparrow-live-idle` | `JACKSPARROW_LIVE_IDLE` | `180` | Seconds before an idle GPT-Live session closes |
+| `jacksparrow-host` | `JACKSPARROW_HOST` | `127.0.0.1` | Address the gateway listens on |
+| `jacksparrow-port` | `JACKSPARROW_PORT` | `8787` | Port |
+
+The engine and spoken-reply choices you make in the app are saved in `state/jacksparrow/settings.json` and win over the first two rows.
+The firstmate voice read scope still applies to anything a model hears: by default the front desk gets counts only, and `config/voice-read-scope` set to `full` lets it name open work ([docs/voice-relay.md](docs/voice-relay.md#what-it-may-read)).
+
+## 5. Make the first mate talk back
+
+When the gateway first starts it creates `state/jacksparrow/` in the firstmate home.
+A first mate that sees that folder loads the `jacksparrow-voice` skill, which tells it to:
+
+- mirror every captain-facing outcome, decision request or failure through `bin/fm-captain-say.sh`, so the app shows and speaks it;
+- reply to every voice note with `bin/fm-inbox.sh reply`, so you hear what happened;
+- treat a decision answer from the app as your own word, recorded through its usual decision records.
+
+If your first mate was already running before the gateway's first start, restart it or say `/updatefirstmate` once so it picks up the skill.
+You can send a test message yourself:
+
+```sh
+bin/fm-captain-say.sh --priority decision -- "Pull request 42 is green with low risk. Shall I merge it?"
+```
+
+## 6. Use it from your phone
+
+Browsers only open the microphone on `localhost` or over HTTPS, so reach the gateway through a private HTTPS tunnel rather than a plain LAN address.
+With [Tailscale](https://tailscale.com/) on both the computer and the phone, current versions can do this in one command:
+
+```sh
+tailscale serve --bg 8787
+```
+
+Then open the `https://…ts.net` address it prints on your phone.
+If you instead bind the gateway to a network address (`--host 0.0.0.0`), it requires a token and prints the full URL with `?token=…` at startup; keep that URL private.
+
+## 7. Keep it running
+
+On macOS, a launchd agent can start the gateway at login and restart it if it stops; on Linux, a systemd user service does the same.
+Point either at `python3 -m jacksparrow` with the repository as its working directory and `FM_HOME` set if your firstmate home lives elsewhere.
+
+## 8. Troubleshooting
+
+- **"Mic is off" never changes, or the browser never asks for the microphone:** open the app on `localhost` or over HTTPS, and allow the microphone in the browser's site settings.
+- **It answers itself, or keeps stopping:** wear headphones; laptop speakers leak the voice back into the microphone.
+- **"first mate offline" in the tally:** the first mate session is not running or its supervision is down; orders are still saved and picked up when it starts.
+- **Duplex is greyed out:** add an OpenAI key; full duplex is never available in `--mock` mode.
+- **A test drive fails:** the message is the provider's own reason, such as an invalid key or missing billing.
+- **Run the offline checks:** `bash tests/jacksparrow.test.sh`.
+
+## Known limits
+
+- Jacksparrow has been checked with scripted speech and real API error responses, but not yet with all four live keys at once; your first session is the first full live run.
+  Report anything that misbehaves with the gateway's terminal output.
+- GPT-Live support follows OpenAI's published client-delegation events; turn boundaries in the thread are inferred from its transcripts.
+- There is no wake word and no speaker check yet, so in a shared room the front desk decides from your words whether you were talking to it.
