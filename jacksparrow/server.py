@@ -1,0 +1,290 @@
+"""The Jacksparrow gateway process: serves the app and runs the voice engines.
+
+One process per firstmate home. It serves jacksparrow/ui/index.html, holds one
+WebSocket per open app window, runs the chosen engine for each window, and
+polls firstmate's records for replies, alerts and status every two seconds.
+
+Browser <-> gateway protocol (JSON text frames, {"t": kind, ...}):
+
+  from the app   hello | text {text} | transcript {text} | mic {open}
+                 playback {playing} | barge | settings {engine?, voice_mode?}
+                 decide {id, answer}
+  to the app     hello {config, settings, input_rate, gate, status}
+                 status {...} | settings {...} | engine events (engine.py)
+  binary         app -> gateway: 16-bit mono PCM at hello.input_rate
+                 gateway -> app: 4-byte little-endian sample rate, then PCM
+
+Only the most recently used window speaks first-mate news aloud; every window
+shows it. Binding to anything but loopback requires a token (printed at start).
+"""
+
+import asyncio
+import ipaddress
+import json
+import os
+import secrets
+import struct
+
+from aiohttp import ClientSession, WSMsgType, web
+
+from .bridge import Bridge, BridgeError
+from .cascade import CascadeEngine
+from .config import ENGINES, UI_DIR, VOICE_MODES
+from .frontdesk import FrontDesk, MockFrontDesk, ToolBox
+from .gptlive import GptLiveEngine
+from .policy import Confirmations, order_announcements
+
+
+class Session:
+    """One open app window."""
+
+    def __init__(self, gateway, ws):
+        self.gateway = gateway
+        self.ws = ws
+        self.engine = None
+        self.playing = False
+
+    async def send_event(self, kind, **fields):
+        if not self.ws.closed:
+            await self.ws.send_str(json.dumps(dict(fields, t=kind)))
+
+    async def audio(self, msg_id, pcm, rate):
+        if not self.ws.closed and pcm:
+            await self.ws.send_bytes(struct.pack("<I", rate) + pcm)
+
+    async def use_engine(self, name):
+        if self.engine:
+            await self.engine.close()
+            self.engine = None
+        self.engine = self.gateway.make_engine(name, self)
+        await self.engine.start()
+        await self.send_event("engine", name=self.engine.name,
+                              input_rate=self.engine.input_rate, gate=self.engine.gate)
+
+
+class Gateway:
+    def __init__(self, settings):
+        self.settings = settings
+        self.bridge = Bridge(settings.home)
+        self.confirmations = Confirmations()
+        self.toolbox = ToolBox(self.bridge, self.confirmations)
+        self.brain = (MockFrontDesk(self.toolbox) if settings.mock
+                      else FrontDesk(settings, self.toolbox))
+        self.sessions = []
+        self.active = None
+        self.http = None
+        self.prefs_path = os.path.join(self.bridge.own_state, "settings.json")
+        self.prefs = self._load_prefs()
+        self.last_status = None
+        self.token = os.environ.get("JACKSPARROW_TOKEN") or None
+        if not self.token and not _is_loopback(settings.host):
+            self.token = secrets.token_urlsafe(16)
+
+    # -------------------------------------------------- preferences
+
+    def _load_prefs(self):
+        prefs = {"engine": self.settings.engine, "voice_mode": self.settings.voice_mode}
+        try:
+            with open(self.prefs_path, encoding="utf-8") as handle:
+                saved = json.load(handle)
+        except (OSError, ValueError):
+            saved = {}
+        if saved.get("engine") in ENGINES:
+            prefs["engine"] = saved["engine"]
+        if saved.get("voice_mode") in VOICE_MODES:
+            prefs["voice_mode"] = saved["voice_mode"]
+        if not self.settings.engines()[prefs["engine"]]["available"]:
+            prefs["engine"] = "deepgram"
+        return prefs
+
+    def _save_prefs(self):
+        tmp = self.prefs_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(self.prefs, handle)
+        os.replace(tmp, self.prefs_path)
+
+    def make_engine(self, name, session):
+        mode = self.prefs["voice_mode"]
+        if name == "gpt-live":
+            return GptLiveEngine(session, self.brain, mode, self.settings, self.http)
+        return CascadeEngine(session, self.brain, mode, self.settings, self.http)
+
+    # -------------------------------------------------- lifecycle
+
+    async def on_startup(self, app):
+        self.http = ClientSession()
+        await asyncio.to_thread(self.bridge.start_cursors)
+        app["poller"] = asyncio.ensure_future(self._poll())
+
+    async def on_cleanup(self, app):
+        app["poller"].cancel()
+        for session in list(self.sessions):
+            if session.engine:
+                await session.engine.close()
+        await self.http.close()
+
+    # -------------------------------------------------- http
+
+    def _authorized(self, request):
+        return not self.token or request.query.get("token") == self.token
+
+    async def index(self, request):
+        if not self._authorized(request):
+            return web.Response(status=403, text="Add ?token=... from the gateway's startup line.")
+        return web.FileResponse(os.path.join(UI_DIR, "index.html"))
+
+    async def websocket(self, request):
+        if not self._authorized(request):
+            return web.Response(status=403)
+        ws = web.WebSocketResponse(heartbeat=25, max_msg_size=4 * 1024 * 1024)
+        await ws.prepare(request)
+        session = Session(self, ws)
+        self.sessions.append(session)
+        self.active = session
+        try:
+            async for message in ws:
+                if message.type == WSMsgType.BINARY:
+                    if session.engine:
+                        await session.engine.audio_in(message.data)
+                elif message.type == WSMsgType.TEXT:
+                    try:
+                        data = json.loads(message.data)
+                    except ValueError:
+                        continue
+                    await self._handle(session, data)
+        finally:
+            self.sessions.remove(session)
+            if self.active is session:
+                self.active = self.sessions[-1] if self.sessions else None
+            if session.engine:
+                await session.engine.close()
+        return ws
+
+    # -------------------------------------------------- app messages
+
+    async def _handle(self, session, data):
+        kind = data.get("t")
+        if kind in ("text", "transcript", "mic", "decide"):
+            self.active = session
+        if kind == "hello":
+            await session.send_event("hello", config=self.settings.describe(),
+                                     settings=self.prefs, projects=self.bridge.projects())
+            await session.use_engine(self.prefs["engine"])
+            await session.send_event("status", **await self._status())
+        elif kind == "text" and data.get("text", "").strip():
+            await session.engine.text_in(data["text"].strip())
+        elif kind == "transcript" and data.get("text", "").strip():
+            await session.engine.text_in(data["text"].strip(), spoken=True)
+        elif kind == "mic":
+            await session.engine.mic(bool(data.get("open")))
+        elif kind == "playback":
+            session.playing = bool(data.get("playing"))
+        elif kind == "barge":
+            await session.engine.barge_in()
+        elif kind == "settings":
+            await self._settings(session, data)
+        elif kind == "decide":
+            await self._decide(session, data)
+
+    async def _settings(self, session, data):
+        engine = data.get("engine")
+        mode = data.get("voice_mode")
+        if mode in VOICE_MODES:
+            self.prefs["voice_mode"] = mode
+            for other in self.sessions:
+                if other.engine:
+                    other.engine.set_voice_mode(mode)
+        if engine in ENGINES and engine != self.prefs["engine"]:
+            available = self.settings.engines()[engine]
+            if not available["available"]:
+                await session.send_event("notice", text="{} is unavailable: {}.".format(
+                    engine, available["why"]))
+            else:
+                self.prefs["engine"] = engine
+                for other in self.sessions:
+                    await other.use_engine(engine)
+        self._save_prefs()
+        for other in self.sessions:
+            await other.send_event("settings", **self.prefs)
+
+    async def _decide(self, session, data):
+        """A tap on a decision card is explicit, so no read-back is needed."""
+        decision_id = (data.get("id") or "").strip()
+        answer = (data.get("answer") or "").strip()
+        if not decision_id or not answer:
+            return
+        try:
+            await asyncio.to_thread(self.bridge.answer_decision, decision_id, answer)
+            text = "Your answer ({}) is with the first mate.".format(answer)
+        except BridgeError as exc:
+            text = "That answer could not be passed on: {}".format(exc)
+        await session.send_event("notice", text=text)
+
+    # -------------------------------------------------- firstmate news
+
+    async def _status(self):
+        try:
+            status = await asyncio.to_thread(self.bridge.status_for_screen)
+        except Exception as exc:  # noqa: BLE001 - the screen says so instead of crashing
+            status = {"error": str(exc)}
+        ready = await asyncio.to_thread(self.bridge.ready)
+        status["first_mate_listening"] = bool(ready.get("can_receive"))
+        return status
+
+    async def _poll(self):
+        while True:
+            await asyncio.sleep(2)
+            if not self.sessions:
+                continue
+            try:
+                await self._poll_once()
+            except Exception as exc:  # noqa: BLE001 - polling must survive a bad record
+                for session in self.sessions:
+                    await session.send_event("notice", text="Reading firstmate failed: {}".format(exc))
+
+    async def _poll_once(self):
+        items = []
+        for reply in await asyncio.to_thread(self.bridge.new_replies):
+            items.append({"priority": "outcome", "text": reply["text"]})
+        items.extend(await asyncio.to_thread(self.bridge.new_alerts))
+        for item in order_announcements(items):
+            speaker = self.active
+            for session in self.sessions:
+                if session is speaker and session.engine:
+                    await session.engine.announce(item)
+                else:
+                    await _show_quietly(session, item)
+        status = await self._status()
+        if status != self.last_status:
+            self.last_status = status
+            for session in self.sessions:
+                await session.send_event("status", **status)
+
+
+async def _show_quietly(session, item):
+    from .engine import new_id
+    msg_id = new_id("f")
+    await session.send_event("msg", id=msg_id, text="", priority=item.get("priority"),
+                             url=item.get("url"), **{"from": "firstmate"})
+    await session.send_event("delta", id=msg_id, text=item.get("text", ""))
+    await session.send_event("end", id=msg_id, spoken=None)
+
+
+def _is_loopback(host):
+    if host in ("localhost", ""):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def build_app(settings):
+    gateway = Gateway(settings)
+    app = web.Application()
+    app["gateway"] = gateway
+    app.router.add_get("/", gateway.index)
+    app.router.add_get("/ws", gateway.websocket)
+    app.on_startup.append(gateway.on_startup)
+    app.on_cleanup.append(gateway.on_cleanup)
+    return app
