@@ -34,6 +34,7 @@ class CascadeEngine(Engine):
         self._reply = None
         self._playing_id = None
         self._heard = []      # sentences actually sent for playback this reply
+        self._echo_turn = False
 
     # -------------------------------------------------- lifecycle
 
@@ -69,16 +70,29 @@ class CascadeEngine(Engine):
         kind = event.get("event")
         text = (event.get("transcript") or "").strip()
         if kind == "StartOfTurn":
-            self.user_speaking = True
-            await self.emit("turn", open=True)
-            await self.barge_in()
-            await self.emit("caption", text=text, final=False)
+            # With echo avoidance on, the app's own voice leaking back is not
+            # a barge-in; the turn is watched until it proves to be the captain.
+            self._echo_turn = self.session.playing and self.is_echo(text)
+            self.user_speaking = not self._echo_turn
+            if not self._echo_turn:
+                await self.emit("turn", open=True)
+                await self.barge_in()
+                await self.emit("caption", text=text, final=False)
         elif kind in ("Update", "EagerEndOfTurn", "TurnResumed"):
-            if text:
+            if self._echo_turn and text and not self.is_echo(text):
+                self._echo_turn = False
+                self.user_speaking = True
+                await self.emit("turn", open=True)
+                await self.barge_in()
+            if text and not self._echo_turn:
                 await self.emit("caption", text=text, final=False)
         elif kind == "EndOfTurn":
+            echo = self._echo_turn or self.is_echo(text)
+            self._echo_turn = False
             self.user_speaking = False
             await self.emit("turn", open=False)
+            if echo:
+                return
             await self.emit("caption", text=text, final=True)
             if text:
                 await self.handle_turn(text, spoken=True)
@@ -87,6 +101,8 @@ class CascadeEngine(Engine):
                 event.get("description") or "unknown"))
 
     async def text_in(self, text, spoken=False):
+        if spoken and self.is_echo(text):
+            return
         await self.handle_turn(text, spoken=spoken)
 
     async def handle_turn(self, text, spoken):
@@ -143,6 +159,7 @@ class CascadeEngine(Engine):
             msg_id, line = await self._speech.get()
             self._playing_id = msg_id
             self._heard.append(line)
+            self.spoke(line)
             if not self.tts:
                 await self.emit("say", id=msg_id, text=line)
                 continue

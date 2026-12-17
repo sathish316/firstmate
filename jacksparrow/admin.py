@@ -26,6 +26,7 @@ KEYS = {
     "DEEPGRAM_API_KEY": "deepgram",
     "ELEVENLABS_API_KEY": "elevenlabs",
     "OPENAI_API_KEY": "openai",
+    "PICOVOICE_ACCESS_KEY": "picovoice",
 }
 _KEY_LINE = re.compile(r"^\s*(?:export\s+)?([A-Z0-9_]+)\s*=")
 
@@ -91,6 +92,8 @@ class Admin:
         app.router.add_post("/api/test/{provider}", self.test)
         app.router.add_get("/api/voices", self.voices)
         app.router.add_post("/api/voice", self.save_voice)
+        app.router.add_post("/api/echo/enroll", self.enroll)
+        app.router.add_post("/api/echo/forget", self.forget_voice)
 
     def _guard(self, request):
         if not self.gateway.authorized(request):
@@ -99,6 +102,7 @@ class Admin:
     async def setup(self, request):
         self._guard(request)
         return web.json_response({"config": self.settings.describe(), "keys": key_status(),
+                                  "echo": self.gateway.echo_status(),
                                   "voice_id": self.settings.voice_id,
                                   "live_voice": self.settings.live_voice})
 
@@ -142,13 +146,60 @@ class Admin:
                    "category": v.get("category")} for v in data.get("voices", [])]
         return web.json_response({"voices": voices})
 
+    # -------------------------------------------------- voice match enrollment
+
+    async def enroll(self, request):
+        """Stream the captain's speech (16 kHz PCM) into a voice profile.
+
+        ?start=1 begins a fresh enrollment, ?finish=1 saves the profile when
+        it is complete. Each call answers with the percentage reached.
+        """
+        self._guard(request)
+        key = self.settings.picovoice_key
+        if not key:
+            return web.json_response({"error": "add a Picovoice AccessKey first"}, status=400)
+        from .echo import Enroller
+        try:
+            if request.query.get("start") or self.gateway.enroller is None:
+                self.gateway.enroller = await asyncio.to_thread(
+                    Enroller, key, self.gateway.profile_path)
+            enroller = self.gateway.enroller
+            body = await request.read()
+            percent = await asyncio.to_thread(enroller.feed, body) if body else enroller.percent
+            saved = False
+            if request.query.get("finish"):
+                percent = await asyncio.to_thread(enroller.finish)
+                self.gateway.enroller = None
+                saved = percent >= 100.0
+                for session in self.gateway.sessions:
+                    session.reset_gate()
+        except ImportError:
+            return web.json_response({"error": "voice match needs: python3 -m pip install "
+                                      "-r jacksparrow/requirements-echo.txt"}, status=400)
+        except Exception as exc:  # noqa: BLE001 - the page shows the reason
+            self.gateway.enroller = None
+            return web.json_response({"error": str(exc)[:300]}, status=400)
+        return web.json_response({"percent": round(percent, 1), "saved": saved,
+                                  "echo": self.gateway.echo_status()})
+
+    async def forget_voice(self, request):
+        self._guard(request)
+        try:
+            os.remove(self.gateway.profile_path)
+        except OSError:
+            pass
+        for session in self.gateway.sessions:
+            session.reset_gate()
+        return web.json_response({"echo": self.gateway.echo_status()})
+
     # -------------------------------------------------- test drives
 
     async def test(self, request):
         self._guard(request)
         provider = request.match_info["provider"]
         runner = {"anthropic": self._test_anthropic, "deepgram": self._test_deepgram,
-                  "elevenlabs": self._test_elevenlabs, "openai": self._test_openai}.get(provider)
+                  "elevenlabs": self._test_elevenlabs, "openai": self._test_openai,
+                  "picovoice": self._test_picovoice}.get(provider)
         if not runner:
             return web.json_response({"ok": False, "detail": "unknown provider"}, status=400)
         started = time.monotonic()
@@ -207,6 +258,26 @@ class Admin:
         return {"ok": True, "detail": "{} spoke {:.1f} seconds of audio.".format(
             self.settings.tts_model, len(pcm) / 2 / TTS_RATE),
             "audio": base64.b64encode(pcm).decode("ascii"), "rate": TTS_RATE}
+
+    async def _test_picovoice(self):
+        key = self.settings.picovoice_key
+        if not key:
+            return {"ok": False, "detail": "PICOVOICE_ACCESS_KEY is not set"}
+        try:
+            import pveagle
+        except ImportError:
+            return {"ok": False, "detail": "install pveagle: python3 -m pip install "
+                    "-r jacksparrow/requirements-echo.txt"}
+
+        def check():
+            recognizer = pveagle.create_recognizer(access_key=key)
+            try:
+                return recognizer.version
+            finally:
+                recognizer.delete()
+
+        version = await asyncio.to_thread(check)
+        return {"ok": True, "detail": "Eagle {} accepted the AccessKey.".format(version)}
 
     async def _test_openai(self):
         key = self.settings.openai_key

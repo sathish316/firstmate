@@ -45,6 +45,20 @@ class Engine:
     async def emit(self, kind, **fields):
         await self.session.send_event(kind, **fields)
 
+    # -------------------------------------------------- echo avoidance
+
+    def spoke(self, text):
+        """Remember what the app said, so it can recognise its own echo."""
+        gateway = getattr(self.session, "gateway", None)
+        if gateway is not None:
+            gateway.echo_filter.spoke(text)
+
+    def is_echo(self, transcript):
+        """True only when echo avoidance is on and this is the app hearing itself."""
+        gateway = getattr(self.session, "gateway", None)
+        return bool(gateway is not None and gateway.prefs.get("echo")
+                    and gateway.echo_filter.is_echo(transcript))
+
     # -------------------------------------------------- lifecycle and input
 
     async def start(self):

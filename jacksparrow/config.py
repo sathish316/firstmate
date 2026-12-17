@@ -25,6 +25,7 @@ Secrets (environment or .env only, never config/):
   DEEPGRAM_API_KEY     speech to text; without it the browser's own recognizer is used
   ELEVENLABS_API_KEY   text to speech; without it the browser's own voice is used
   OPENAI_API_KEY       only for the GPT-Live engine
+  PICOVOICE_ACCESS_KEY only for echo avoidance's voice match, and only when it is on
 """
 
 import os
@@ -115,6 +116,7 @@ class Settings:
         self.live_idle = int(_setting(self.home, "jacksparrow-live-idle",
                                       "JACKSPARROW_LIVE_IDLE", "180"))
         self.openai_key = os.environ.get("OPENAI_API_KEY") or None
+        self.picovoice_key = os.environ.get("PICOVOICE_ACCESS_KEY") or None
         self.anthropic_key = os.environ.get("ANTHROPIC_API_KEY") or None
         self.deepgram_key = os.environ.get("DEEPGRAM_API_KEY") or None
         self.elevenlabs_key = os.environ.get("ELEVENLABS_API_KEY") or None

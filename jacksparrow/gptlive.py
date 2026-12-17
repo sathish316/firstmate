@@ -70,6 +70,7 @@ class GptLiveEngine(Engine):
         self._reply = None        # msg_id of the quartermaster's current utterance
         self._request = []        # captain words since the last delegation
         self._seq = 0
+        self._said = ""           # GPT-Live's words not yet handed to the echo filter
 
     # -------------------------------------------------- connection
 
@@ -237,9 +238,11 @@ class GptLiveEngine(Engine):
         if not delta:
             return
         self._last_activity = time.monotonic()
-        if self._reply:
+        heard = ((self._you[1] if self._you else "") + delta).strip()
+        if self._reply and not self.is_echo(heard):
             # The captain talks over the reply: GPT-Live yields by itself; the
-            # browser must also drop audio it has already queued.
+            # browser must also drop audio it has already queued. With echo
+            # avoidance on, the app's own voice leaking back is not a barge-in.
             await self.emit("end", id=self._reply, spoken=None)
             self._reply = None
             await self.barge_in()
@@ -266,6 +269,11 @@ class GptLiveEngine(Engine):
             self._reply = new_id("q")
             await self.emit("msg", id=self._reply, **{"from": "quartermaster"}, text="")
         await self.emit("delta", id=self._reply, text=delta)
+        self._said += delta
+        cut = self._said.rfind(" ")
+        if cut > 0:
+            self.spoke(self._said[:cut])
+            self._said = self._said[cut:]
 
     async def _close_turns(self):
         if self._reply:

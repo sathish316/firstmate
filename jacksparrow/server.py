@@ -31,6 +31,7 @@ from .admin import Admin
 from .bridge import Bridge, BridgeError
 from .cascade import CascadeEngine
 from .config import ENGINES, UI_DIR, VOICE_MODES, Settings
+from .echo import PROFILE_NAME, EchoFilter, eagle_gate, eagle_status
 from .frontdesk import FrontDesk, MockFrontDesk, ToolBox
 from .gptlive import GptLiveEngine
 from .policy import Confirmations, order_announcements
@@ -44,6 +45,35 @@ class Session:
         self.ws = ws
         self.engine = None
         self.playing = False
+        self.gate = None
+        self.gate_failed = False
+
+    def reset_gate(self):
+        if self.gate is not None and hasattr(self.gate, "close"):
+            try:
+                self.gate.close()
+            except Exception:  # noqa: BLE001 - releasing is best effort
+                pass
+        self.gate = None
+        self.gate_failed = False
+
+    async def feed_audio(self, pcm):
+        """Microphone audio in; with voice match on, only the captain's voice passes."""
+        if not self.engine:
+            return
+        gateway = self.gateway
+        if gateway.prefs.get("echo") and gateway.echo_status()["voice_match"]["available"]:
+            if self.gate is None and not self.gate_failed:
+                try:
+                    self.gate = eagle_gate(gateway.settings.picovoice_key, gateway.profile_path)
+                except Exception as exc:  # noqa: BLE001 - keep listening without the gate
+                    self.gate_failed = True
+                    await self.send_event("notice", text="Voice match could not start ({}); "
+                                          "listening without it.".format(exc))
+            if self.gate is not None:
+                pcm = self.gate.process(pcm, self.engine.input_rate)
+        if pcm:
+            await self.engine.audio_in(pcm)
 
     async def send_event(self, kind, **fields):
         if not self.ws.closed:
@@ -54,6 +84,7 @@ class Session:
             await self.ws.send_bytes(struct.pack("<I", rate) + pcm)
 
     async def use_engine(self, name):
+        self.reset_gate()
         if self.engine:
             await self.engine.close()
             self.engine = None
@@ -77,6 +108,9 @@ class Gateway:
         self.prefs = self._load_prefs()
         self.last_status = None
         self._bind = (settings.host, settings.port)
+        self.echo_filter = EchoFilter()
+        self.profile_path = os.path.join(self.bridge.own_state, PROFILE_NAME)
+        self.enroller = None
         self.token = os.environ.get("JACKSPARROW_TOKEN") or None
         if not self.token and not _is_loopback(settings.host):
             self.token = secrets.token_urlsafe(16)
@@ -98,13 +132,15 @@ class Gateway:
             self._save_prefs()
         for session in list(self.sessions):
             await session.send_event("hello", config=self.settings.describe(),
-                                     settings=self.prefs, projects=self.bridge.projects())
+                                     settings=self.prefs, echo=self.echo_status(),
+                                     projects=self.bridge.projects())
             await session.use_engine(self.prefs["engine"])
 
     # -------------------------------------------------- preferences
 
     def _load_prefs(self):
-        prefs = {"engine": self.settings.engine, "voice_mode": self.settings.voice_mode}
+        prefs = {"engine": self.settings.engine, "voice_mode": self.settings.voice_mode,
+                 "echo": False}
         try:
             with open(self.prefs_path, encoding="utf-8") as handle:
                 saved = json.load(handle)
@@ -114,6 +150,8 @@ class Gateway:
             prefs["engine"] = saved["engine"]
         if saved.get("voice_mode") in VOICE_MODES:
             prefs["voice_mode"] = saved["voice_mode"]
+        if isinstance(saved.get("echo"), bool):
+            prefs["echo"] = saved["echo"]
         if not self.settings.engines()[prefs["engine"]]["available"]:
             prefs["engine"] = "deepgram"
         return prefs
@@ -123,6 +161,11 @@ class Gateway:
         with open(tmp, "w", encoding="utf-8") as handle:
             json.dump(self.prefs, handle)
         os.replace(tmp, self.prefs_path)
+
+    def echo_status(self):
+        """Echo avoidance as the app shows it; voice match only matters when on."""
+        return {"enabled": bool(self.prefs.get("echo")),
+                "voice_match": eagle_status(self.settings.picovoice_key, self.profile_path)}
 
     def make_engine(self, name, session):
         mode = self.prefs["voice_mode"]
@@ -173,8 +216,7 @@ class Gateway:
         try:
             async for message in ws:
                 if message.type == WSMsgType.BINARY:
-                    if session.engine:
-                        await session.engine.audio_in(message.data)
+                    await session.feed_audio(message.data)
                 elif message.type == WSMsgType.TEXT:
                     try:
                         data = json.loads(message.data)
@@ -197,7 +239,8 @@ class Gateway:
             self.active = session
         if kind == "hello":
             await session.send_event("hello", config=self.settings.describe(),
-                                     settings=self.prefs, projects=self.bridge.projects())
+                                     settings=self.prefs, echo=self.echo_status(),
+                                     projects=self.bridge.projects())
             await session.use_engine(self.prefs["engine"])
             await session.send_event("status", **await self._status())
         elif kind == "text" and data.get("text", "").strip():
@@ -209,7 +252,8 @@ class Gateway:
         elif kind == "playback":
             session.playing = bool(data.get("playing"))
         elif kind == "barge":
-            await session.engine.barge_in()
+            if not session.engine.is_echo(data.get("text") or ""):
+                await session.engine.barge_in()
         elif kind == "settings":
             await self._settings(session, data)
         elif kind == "decide":
@@ -218,6 +262,10 @@ class Gateway:
     async def _settings(self, session, data):
         engine = data.get("engine")
         mode = data.get("voice_mode")
+        if isinstance(data.get("echo"), bool):
+            self.prefs["echo"] = data["echo"]
+            for other in self.sessions:
+                other.reset_gate()
         if mode in VOICE_MODES:
             self.prefs["voice_mode"] = mode
             for other in self.sessions:
@@ -234,7 +282,7 @@ class Gateway:
                     await other.use_engine(engine)
         self._save_prefs()
         for other in self.sessions:
-            await other.send_event("settings", **self.prefs)
+            await other.send_event("settings", echo_status=self.echo_status(), **self.prefs)
 
     async def _decide(self, session, data):
         """A tap on a decision card is explicit, so no read-back is needed."""
