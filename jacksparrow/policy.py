@@ -142,6 +142,37 @@ def needs_summary(text, mode, word_limit=40):
     return words > word_limit or len(split_sentences(text)) > 2
 
 
+# --------------------------------------------------------------- view navigation
+
+VIEW_NAMES = {
+    "voice": ("voice", "conversation", "chat", "deck"),
+    "crew": ("crew board", "crew", "board", "tasks"),
+    "log": ("ship's log", "ships log", "log", "timeline", "history"),
+    "decisions": ("decisions", "decision"),
+    "prs": ("pull requests", "pull request", "prs", "pr list"),
+    "workers": ("workers", "worker", "terminals"),
+    "projects": ("projects", "project list"),
+    "usage": ("usage", "costs", "spend", "spending"),
+}
+VIEW_TITLES = {"voice": "the conversation", "crew": "the crew board", "log": "the ship's log",
+               "decisions": "your decisions", "prs": "the pull requests", "workers": "the workers",
+               "projects": "the projects", "usage": "usage"}
+_NAV = re.compile(r"^\s*(?:please\s+)?(?:show|open|go to|switch to|take me to|bring up)\s+(?:me\s+)?"
+                  r"(?:the\s+|my\s+)?(?P<what>[a-z' ]+?)(?:\s+(?:tab|view|page))?[.!?]*\s*$", re.I)
+
+
+def view_request(text):
+    """The view a spoken or typed "show the crew board" asks for, or None."""
+    match = _NAV.match(text or "")
+    if not match:
+        return None
+    what = match.group("what").strip().lower()
+    for view, names in VIEW_NAMES.items():
+        if what in names:
+            return view
+    return None
+
+
 # --------------------------------------------------------------- decisions
 
 _DESTRUCTIVE = re.compile(

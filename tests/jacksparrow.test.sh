@@ -137,8 +137,11 @@ assert brief.endswith('Shall I merge it?'), brief
 assert 'http' not in brief and 'pull request 42' in brief.lower(), brief
 assert needs_summary(text, 'brief') and not needs_summary(text, 'full')
 assert speakable('run \`npm test\` then see https://example.com') == 'Run npm test then see the link on screen'
+from jacksparrow.policy import view_request
+assert view_request('Show me the crew board.') == 'crew' and view_request('open decisions') == 'decisions'
+assert view_request('fix the crew board') is None, 'an order that mentions a view is not navigation'
 " || fail "brief speech dropped the question or read a link aloud"
-  pass "brief speech keeps the question and never reads links or code aloud"
+  pass "brief speech keeps the question, never reads links aloud, and spoken view names navigate"
 }
 
 test_gateway_mock_round_trip() {

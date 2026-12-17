@@ -30,6 +30,7 @@ function tabs(){
 }
 
 function show(name){
+  if (name !== 'voice' && (!V.registry[name] || !enabled(name))) return;
   V.active = name; tabs();
   const voice = name === 'voice';
   document.body.classList.toggle('viewing', !voice);

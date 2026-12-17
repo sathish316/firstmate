@@ -193,6 +193,7 @@ function onEvent(e){
     case 'caption': caption(e.text); break;
     case 'turn': S.turnOpen = e.open; paint(); break;
     case 'notice': notice(e.text); break;
+    case 'navigate': if (window.JSViews) JSViews.show(e.view); break;
   }
 }
 function send(m){ if (S.demo) return Demo.on(m); if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(m)); }

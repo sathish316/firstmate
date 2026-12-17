@@ -10,7 +10,7 @@ own voice speaks. The behaviour is otherwise the same.
 import asyncio
 
 from .engine import Engine, new_id
-from .policy import SentenceBuffer, speakable, split_sentences
+from .policy import VIEW_TITLES, SentenceBuffer, speakable, split_sentences, view_request
 from .speech import STT_RATE, TTS_RATE, ElevenLabsTTS, FluxSTT
 
 
@@ -122,6 +122,16 @@ class CascadeEngine(Engine):
         you_id = new_id("u")
         await self.emit("msg", id=you_id, **{"from": "you"}, text=text,
                         via="voice" if spoken else "text")
+        view = view_request(text)
+        if view:
+            # "Show the crew board" is navigation, not an order: no model call.
+            await self.emit("navigate", view=view)
+            reply_id = new_id("q")
+            line = "Opening {}.".format(VIEW_TITLES[view])
+            await self.emit("msg", id=reply_id, **{"from": "quartermaster"}, text=line)
+            await self.emit("end", id=reply_id, spoken=None)
+            await self._queue_speech(reply_id, line)
+            return
         reply_id = new_id("q")
         buffer = SentenceBuffer()
         started = False
